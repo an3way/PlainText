@@ -1,184 +1,127 @@
-# Stage records
+# Development log
 
-How Plaintext was built, including what went wrong. The site is made in stages, and each one is checked before the next begins.
+How Plaintext was built, what was tested, and what the tests changed.
 
-**Who did what:** I lead the project: I choose what to build, set the rules, run the lab machines, make the recordings and approve everything before it is published. The code is written by Claude Code, an AI assistant, under my direction. I question the parts I do not know and sum up the main ideas of each stage in my own words before moving on.
+**Roles.** I lead the project: I decide what is built, set the rules, run the lab, make the recordings, check the results and approve each release. Claude Code, an AI assistant, writes the code under my direction.
 
-## Stage 1: Split the design sketch into files
+## Stage 1: Project structure
 
-- The one-page sketch became separate files for styles, the 3D scene and the panels.
-- Three.js and the fonts are stored in the project, not loaded from another server. No other server learns who visits the site or can change its code.
+The design sketch was split into separate files. Three.js and the fonts are stored in the project, so no other server learns who visits the site or can change its code.
 
-## Stage 2: Read the file
+## Stage 2: Reading recordings
 
-- The browser reads `.pcap` and `.pcapng` files itself. Nothing is uploaded.
-- The parser does not trust the lengths written in a file, because a stranger could have made it.
-- **Tested with:** cut-off files, impossible lengths, files that are not captures, and randomly damaged files. They must give a clear message and never freeze the page.
+The browser reads `.pcap` and `.pcapng` files itself. Lengths written in a file are never trusted, because a stranger could have made it.
 
-## Stage 3: Decode the packets
+**Tested with:** cut-off files, impossible lengths, files that are not recordings, and randomly damaged files. Each must give a clear message and never freeze the page.
 
-- Ethernet, IPv4, IPv6, TCP, UDP and DNS are decoded, and packets are grouped into connections.
-- The site works out which computer made the recording.
-- **Tested with:** DNS names that jump in circles, false sizes, reused ports, and recordings that start in the middle of a connection.
+## Stage 3: Decoding packets
 
-## Stage 4: Show real traffic on the map
+Ethernet, IPv4, IPv6, TCP, UDP and DNS are decoded, and packets are grouped into connections. The site works out which computer made the recording.
 
-- The map, the timeline and the packet list use data from the opened file.
-- With many addresses, the biggest are shown and the rest become one group.
-- Names of HTTPS sites come from the start of the encrypted connection, if they are visible there.
+**Tested with:** DNS names that point in circles, false sizes, reused ports, and recordings that start in the middle of a connection.
 
-## Stage 5: Find problems
+## Stage 4: Real traffic on the map
 
-- Four detectors: passwords in plain text, pages without HTTPS, port scans and unusual DNS lookups.
-- Every detector is tested on dangerous traffic and on normal traffic, where it must stay silent.
-- Every finding shows its proof and says how sure it is.
-- **What I learned:** a false positive is an alarm when nothing happened. After too many of them, people stop believing the alarms, ignore a real one, and a small problem grows into a big one. This is called alert fatigue.
+The map, the timeline and the packet list use the opened file. With many addresses, the busiest are shown and the rest form one group.
 
-## Stage 6: Record a real demo (in progress)
+## Stage 5: The first four detectors
 
-### The lab
+Passwords in plain text, sites without HTTPS, port scans and unusual DNS. Each detector is tested on dangerous traffic and on normal traffic, where it must stay silent.
 
-Two Kali Linux virtual machines in VirtualBox share an internal network. It has no internet and no connection to the home network.
+**Lesson:** too many false positives lead to alert fatigue. People stop believing the alarms and miss a real one. This is why every finding says how certain it is.
+
+## Stage 6: The lab and the demo
+
+Two Kali Linux virtual machines in VirtualBox share an internal network, with no connection to the internet or the home network.
 
 | Machine | Address | Job |
 | --- | --- | --- |
 | client | `10.0.0.1` | visits the site, scans, sends DNS lookups, records |
-| server | `10.0.0.2` | runs Mugglow, an invented coffee shop without HTTPS (`demo/coffee.py`) |
+| server | `10.0.0.2` | runs an invented coffee shop without HTTPS |
 
-The login is invented too.
+### Case study: the scan that lasted 82.5 seconds
 
-### Test 1: the first recording
+**Problem.** In the first lab recording, all four detectors found their problem, but the port scan was reported as lasting 82.5 seconds. It really took about 0.1.
 
-The client recorded its own traffic with `tcpdump` and did three things:
+**Cause.** The detector counted a normal visit to the coffee shop, 82 seconds earlier, as the start of the scan. The generated test traffic never contained a visit and a scan between the same two machines, so no test noticed.
 
-1. Signed in to the coffee shop over HTTP.
-2. Scanned ports 1 to 100 of the server with `nmap`.
-3. Looked up 15 long random names with `dig`.
+**First fix.** A new test with a visit before and after a scan failed first, which proved that it catches the bug. The detector then kept only the attempts made while many ports were being tried.
 
-Result: 269 packets, and all four detectors found their problem.
+**Second fix.** The next recording said 7.7 seconds: a sign-in 7 seconds after the scan fell into the same 10-second window. A second failing test was added, and repeated visits at the edges of a scan are now left out.
 
-| Finding | What the site showed | Correct? |
-| --- | --- | --- |
-| Password in plain text | the invented user name and password | yes |
-| Port scan | 100 ports, 1 open, "in 82.5 seconds" | **wrong time** |
-| Unusual DNS | 15 random names under `updates.test` | yes |
-| No HTTPS | `GET /` and `POST /login` | yes |
+**Result.** All recordings report 0.1 seconds.
 
-### The bug it found
-
-The scan really took about 0.1 seconds. The detector had counted the normal visit to the coffee shop, 82 seconds earlier, as the start of the scan. The generated test traffic never had a normal visit and a scan between the same two machines, so no test noticed.
-
-How it was fixed:
-
-1. A new test with a normal visit before and after a scan. It failed, which proved that it catches the bug.
-2. The detector now keeps only the attempts made while many ports were being tried.
-3. All 53 tests pass, and the same recording now says "0.1 seconds". Three ordinary recordings still give no findings.
+**Known limit.** A visit to a port that the scan did not try can still make it look longer.
 
 **Lesson:** generated test data only contains the situations somebody thought of. Real recordings contain the others.
 
-### Test 2: the fix was not complete
+### The published demo
 
-In the second recording, the sign-in came about 7 seconds after the scan. The site said "in 7.7 seconds": the visit was inside the 10-second window that the detector looks at, so it was counted again.
+`demo/record.sh` makes the same recording each time: 253 packets in 21 seconds. A test makes sure that the demo always shows all four findings.
 
-- A second new test, with visits 5 seconds before and after a scan, failed first.
-- The detector now leaves out repeated visits at the edges of a scan. Both recordings say "0.1 seconds", and all 54 tests pass.
-- **Known limit:** if the visit goes to a port that the scan did not try, it can still make the scan look longer.
+The demo also showed one computer as two places on the map, once by name and once by address. In a local network, an address with exactly one known name is now one place. Internet addresses are not merged, because one address can hold many sites.
 
-This recording also had a mistyped password and no visit to the front page, so it is not used as the demo. The steps are now in a script, `demo/record.sh`, so that anyone can repeat the same recording.
+## Stage 7: The story
 
-### Test 3: the recording used as the demo
+The site describes a recording in at most 12 events.
 
-The script made a recording of 21 seconds with 253 packets: one sign-in, one scan and 15 DNS lookups. All four findings are correct, and the scan time is 0.1 seconds.
+**Design decision: when may the site say "Likely"?** I compared three rules and chose this one: at least two different signs must point to the same thing. A single sign is only a guess.
 
-- The file is `samples/demo.pcap`. It was checked for real names before it was added.
-- The "Demo" button opens it with the same code that reads any other file.
-- A new test makes sure that the demo always shows the four findings. All 55 tests pass.
-- The button was tried in a real browser, on a wide screen and at phone size.
+**What testing changed:**
 
-### One computer shown as two
+- Raw packets, passwords included, left the map code in the first version. An older test caught it before release.
+- A refused connection was described as "connected". Now the other side must have agreed (SYN-ACK).
+- The evidence for the first contact included the later port scan. Now it shows only the first connection.
+- "Signed in" now needs two signs: a user name next to the password, and an answer without an error.
 
-On the map of the demo, `mugglow.test` and `10.0.0.2` stood apart, although they are the same computer. The name is only visible when the browser asks for a page. The scan and the DNS lookups contain just the address.
+**Lesson:** connections at regular times, called beaconing, can come from malware or from a harmless update check. The pattern alone does not prove which.
 
-- In the local network, an address with exactly one known name is now one place on the map.
-- Internet addresses are not merged, because one address can hold many sites and the name would be a guess.
-- Tests cover both cases, and the demo test checks that only one other computer is shown. All 57 tests pass.
+## Stage 8: Names of devices and sites
 
-### Smaller problems
+Local devices are named from DHCP, mDNS, LLMNR, NetBIOS and UPnP, and network cards from the public IEEE list. Sites are also named from TLS 1.2 certificates and QUIC.
 
-- The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.
-- Fixing that left more than four quiet minutes in the recording, so the demo was recorded again.
+- Random MAC addresses are recognised, and no maker is claimed for them.
+- Sites on the internet get no maker, because their packets carry the MAC address of the router.
+- Invisible characters are removed from names, because they could hide or reverse part of the text.
 
-## Small changes before stage 7
+## Stages 9 to 17: Data, decryption and new detectors
 
-- With up to four devices on the map, the camera comes closer and centres them in the free space. The distance is calculated in `js/camera.js` and tested from every side.
-- "Open a capture" is back on phones. The three buttons use shorter words there, so they fit in one line.
+| Area | Added |
+| --- | --- |
+| Data | Transferred files, form fields, "Follow stream", decoder |
+| Decryption | TLS 1.2 and 1.3 with the user's own keys, HTTP/2 |
+| Detectors | ARP spoofing, beaconing, large uploads, weak protection |
+| Analysis | `tshark` commands, conversations, filter, report, network profile, comparison |
+| Other protocols | Print jobs, MQTT, unencrypted calls |
 
-## Stage 7: Tell the recording as a story
+**What testing changed:**
 
-`js/story.js` turns the traffic into at most 12 events: first contacts, large transfers, connections on a timer, and the findings at their place in time.
+- The command for sites without HTTPS missed packets, because the Wireshark filter `http` only matches the last packet of a page. It was rewritten.
+- In a simulated ARP attack, the map marked the real router as suspicious. Now only the suspect is marked.
+- The RFC 8448 example failed at first. The code was right, and the script that copied the example had taken the wrong key.
 
-**The rule for "Likely":** I chose between three rules. Mine is that at least two different signs must point to the same thing. One sign is only a guess. The other two were one very strong sign, or a hint such as a name or port in the packets.
+## Verification
 
-What the tests and real recordings changed:
-
-- **Raw packets almost reached the page.** The first version returned them from the map code, passwords included. An older test for hidden passwords failed and showed it. Now they never leave that code.
-- **"Connected" was not always true.** A refused connection was also called connected. Now the other side must have agreed (SYN-ACK).
-- **The evidence was too wide.** The first contact in the demo listed 100 ports, because the later scan was counted too. Now it shows only the first connection.
-- **Traffic inside one computer** got the words "it could be a video". Three private recordings showed that this makes no sense there.
-- **A sign-in needs two signs:** a user name next to the password, and an answer without an error. Otherwise the story only says that a password was sent.
-
-**What I learned:** connections at regular times are only signs. They can come from malware, but also from something harmless, such as a check for updates. Regular connections like these are called beaconing.
-
-**Known limits:** a site can answer "wrong password" without an error code, so "signed in" is never more than likely. The invented sample on the start page has no story, because there are no real packets behind it. The limits for size and time are first values and need more recordings.
-
-All 70 tests pass, and the view was tried in a real browser, on a wide screen and at phone size.
-
-## Stage 8: Exact names
-
-### Part 1: Who made the network card
-
-- The public list of the IEEE is shortened by a script and stored in the project. It is loaded only when a file is opened.
-- Random MAC addresses are named as such. Phones often use them.
-- Sites on the internet get no maker. Their packets carry the MAC address of the router, so the name would be wrong.
-- **Compared with Wireshark:** 58,631 of its 59,111 entries have the same maker, 6 differ, and 474 are left out on purpose. The comparison showed that a fourth, older list of the IEEE was missing, and that some names still had codes such as `&amp;` in them.
-
-### Part 2: What devices call themselves
-
-- Names come from DHCP, mDNS, LLMNR, NetBIOS and UPnP, in this order. The map says where a name comes from.
-- One network card is one device, with all its IPv4 and IPv6 addresses. Two devices with the same name stay two.
-- Invisible characters are removed from names, because they could hide or turn around a part of the text.
-- **Checked so far:** 90 tests, including damaged messages, and invented messages that tshark reads in the same way. My own recordings contain no DHCP.
-- **Still open:** a recording in the lab with real DHCP. The script for it is `demo/names.sh`, and it has not been run yet.
-
-### Parts 3 and 4: Certificates and QUIC
-
-- The examples from RFC 9001 pass. On a private recording, the 7 names from QUIC, the 4 from TLS and the number of certificates (3) are the same as in tshark.
-- A field for encrypted names (ECH) only gets the words "may be hidden", because browsers often send it empty.
-
-## Stages 9 to 17: Data, keys, attacks and more
-
-Built in one go. The order was 9 and 10, 12 and 13, 16 and 17, then 11, 14 and 15.
-
-**Checked against other programs:**
+146 automated tests pass. Results were also compared with independent sources:
 
 | What | Compared with | Result |
 | --- | --- | --- |
-| Decrypted HTTPS, five kinds including HTTP/2 | tshark with the same keys | Same text |
-| TLS 1.3 | Example from RFC 8448 | Passes |
-| Printed PDF and downloaded PNG | SHA-256 of the sent files | Same |
-| Voice of a call, both G.711 kinds | ffmpeg | Same values |
-| Commands of all findings and events that have one | tshark | Find all our packets |
-| TCP conversations | tshark | Same number of conversations and packets |
-| New detectors on three private recordings | | No findings |
+| QUIC decryption | Examples in RFC 9001 | Match |
+| TLS 1.3 decryption | Example in RFC 8448 | Match |
+| Decrypted HTTPS, including HTTP/2 | `tshark` with the same keys | Same text |
+| Site names from QUIC and TLS | `tshark` | Same names |
+| TCP conversations | `tshark` | Same connections and packets |
+| Commands shown with findings | `tshark` | Find the same packets |
+| Transferred files | SHA-256 of the originals | Same |
+| Audio of a call | `ffmpeg` | Same values |
+| Network card makers | Wireshark | 58,631 of 59,111 agree, 6 differ, 474 left out on purpose |
 
-Most of these recordings were generated. `demo/lab.py` was also recorded for real, inside one computer: files, keys, print job, lamp and call came out right.
+Most recordings behind this table were generated. The four detectors from stage 5 were also tested on lab recordings between two machines.
 
-**What the checks found:**
+### Next lab tests
 
-- The first run of the RFC 8448 example failed. The code was right: the script that copied the example had taken the wrong key.
-- The command for pages without HTTPS missed packets, because `http` in Wireshark only matches the last packet of a page. The command for passwords only knew one protocol at a time.
-- In an ARP attack the map marked the real router as an unknown, suspicious device. Only the suspect is marked now.
-
-**Known limits:** the limits for beacons and uploads are first values. Systems and browsers are recognised by a few own rules, so they are only guesses. The list of advertising companies is short and our own.
-
-**Still open:** ARP spoofing was only tested with generated packets. The lab recordings between two machines, real DHCP, and the commands in Kali still have to be tried.
+- ARP spoofing with three virtual machines. So far it was tested with generated packets.
+- Device names from a real DHCP exchange (`demo/names.sh`).
+- The features of stages 9 to 17 between two machines. So far `demo/lab.py` was recorded inside one computer.
+- The suggested commands in Kali Linux.
+- The limits for beaconing and large uploads, which are first values.

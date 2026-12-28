@@ -2,6 +2,7 @@
 import { readCapture, summarize } from './parse/capture.js';
 import { analyze } from './parse/connections.js';
 import { CaptureError } from './parse/error.js';
+import { findProblems } from './detect/index.js';
 import { buildMap } from './map.js';
 
 const MAX_FILE_SIZE = 300 * 1024 * 1024;
@@ -14,7 +15,7 @@ onmessage = async ({ data: file }) => {
     const traffic = analyze(capture.packets);
     postMessage({
       summary: { ...summarize(capture), connections: traffic.connections.length, loopback: traffic.loopback, skipped: traffic.skipped },
-      map: buildMap(traffic),
+      map: buildMap(traffic, findProblems(traffic)),
     });
   } catch (err) {
     if (!(err instanceof CaptureError)) console.error(err);

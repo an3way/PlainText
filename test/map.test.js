@@ -49,7 +49,7 @@ test('damaged ClientHello messages never throw', () => {
 test('HTTP requests and answers', () => {
   const read = text => readHttp(Uint8Array.from(bytes(text)));
   assert.deepEqual(read('GET /a?b=1 HTTP/1.1\r\nHost: Site.example:80\r\n\r\n'), { method: 'GET', path: '/a?b=1', host: 'site.example' });
-  assert.deepEqual(read('HTTP/1.1 404 Not Found\r\n\r\n'), { status: 404 });
+  assert.deepEqual(read('HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=utf-8\r\n\r\n'), { status: 404, contentType: 'text/html' });
   assert.equal(read('GETTING something else'), null);
 });
 

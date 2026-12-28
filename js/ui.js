@@ -46,35 +46,36 @@ function formatBytes(bytes) {
 
 /* ---------- findings panel ---------- */
 const backButton = () =>
-  el('button', { className: 'back', text: state.data.file ? '← Overview' : '← All findings', data: { go: '' } });
+  el('button', { className: 'back', text: '← All findings', data: { go: '' } });
 
-function sampleOverview({ packets, findings }) {
-  const list = el('div', { id: 'list' });
-  for (const [key, f] of Object.entries(findings)) {
-    const button = el('button', { data: { go: key } }, el('i'), f.short, el('span', { text: formatTime(f.at) }));
-    button.style.setProperty('--c', f.color);
-    list.append(button);
-  }
-  return [
-    el('h2', { text: 'Four things to look at' }),
-    el('p', { className: 'lead', text: `${packets.length} packets in one minute. Most were encrypted or routine.` }),
-    list,
-  ];
-}
+// A list of buttons: a coloured dot, a name and a short value.
+const buttonList = entries => el('div', { className: 'list' }, ...entries.map(({ key, color, name, value }) => {
+  const button = el('button', { data: { go: key } }, el('i'), el('b', { text: name }), el('span', { text: value }));
+  button.style.setProperty('--c', color);
+  return button;
+}));
 
-function fileOverview({ nodes, file }) {
-  const list = el('div', { id: 'list' });
-  for (const [key, node] of Object.entries(nodes)) {
-    if (key === 'you') continue;
-    const button = el('button', { data: { go: key } }, el('i'), el('b', { text: node.name }), el('span', { text: formatBytes(node.bytes) }));
-    button.style.setProperty('--c', '#5c9bff');
-    list.append(button);
-  }
+const findingList = findings => buttonList(Object.entries(findings).map(([key, f]) =>
+  ({ key, color: f.color, name: f.short, value: formatTime(f.at) })));
+
+const sampleOverview = ({ packets, findings }) => [
+  el('h2', { text: 'Four things to look at' }),
+  el('p', { className: 'lead', text: `${packets.length} packets in one minute. Most were encrypted or routine.` }),
+  findingList(findings),
+];
+
+function fileOverview({ nodes, findings, file }) {
+  const count = Object.keys(findings).length;
+  const devices = Object.entries(nodes).filter(([key]) => key !== 'you');
   return [
-    el('h2', { text: 'What is in this recording' }),
+    el('h2', { text: count === 0 ? 'Nothing suspicious found' : count === 1 ? 'One thing to look at' : `${count} things to look at` }),
     ...file.facts.map(text => el('p', { className: 'lead', text })),
-    el('p', { className: 'lead', text: 'This version does not look for security problems in your file yet.' }),
-    list,
+    count ? findingList(findings) : el('p', {
+      className: 'about',
+      text: 'We looked for readable passwords, pages without HTTPS, port scans and unusual DNS lookups. Other problems are possible, so this does not prove that everything is safe.',
+    }),
+    el('h3', { text: 'On the map' }),
+    buttonList(devices.map(([key, node]) => ({ key, color: node.bad ? '#ff4a5c' : '#5c9bff', name: node.name, value: formatBytes(node.bytes) }))),
   ];
 }
 
@@ -82,13 +83,15 @@ const overview = () => state.data.file ? fileOverview(state.data) : sampleOvervi
 
 function findingDetails(f) {
   const parts = [backButton(), el('h2', { text: f.title })];
-  const proof = el('div', { className: 'proof', text: f.proof });
-  parts.push(proof);
-  if (f.secret) {
-    proof.append(el('b', { text: passwordShown ? f.secret : '•••••••••••' }));
-    parts.push(el('button', { className: 'reveal', id: 'reveal', text: `${passwordShown ? 'Hide' : 'Show'} the sample password` }));
+  // Always the same number of dots, so not even the length of a password is given away.
+  parts.push(el('div', { className: 'proof' }, ...f.proof.map(part =>
+    typeof part === 'string' ? part : el('b', { text: passwordShown ? part.secret : '•••••••••••' }))));
+  const secrets = f.proof.filter(part => typeof part !== 'string').length;
+  if (secrets) {
+    const what = !state.data.file ? 'the sample password' : secrets === 1 ? 'the password' : 'the passwords';
+    parts.push(el('button', { className: 'reveal', id: 'reveal', text: `${passwordShown ? 'Hide' : 'Show'} ${what}` }));
   }
-  for (const [title, text] of [['What happened', f.what], ['Why it matters', f.why], ['What to do', f.fix]]) {
+  for (const [title, text] of [['What happened', f.what], ['Why it matters', f.why], ['What to do', f.fix], ['How sure we are', f.sure]]) {
     parts.push(el('h3', { text: title }), el('p', { text }));
   }
   return parts;
@@ -120,7 +123,7 @@ export function select(key, seek = true) {
   passwordShown = false;
   state.packet = null;
   const finding = state.data.findings[state.selected];
-  if (finding && seek) state.time = Math.max(0, finding.at - 0.4);
+  if (finding && seek) state.time = Math.max(0, finding.at - 0.4 * state.data.speed);
   drawPanel();
   selectionChanged();
   drawTime();
@@ -159,9 +162,16 @@ function drawBars() {
 
 function drawMarks() {
   const { findings, length } = state.data;
-  $('marks').replaceChildren(...Object.entries(findings).map(([key, f]) => {
+  // Texts too close to each other would overlap. The most serious findings come first
+  // and keep their place, the panel lists all of them.
+  const marked = [];
+  for (const [key, f] of Object.entries(findings)) {
+    const isFree = marked.every(([, other]) => Math.abs(f.at - other.at) / length > 0.12);
+    if (!state.data.file || isFree) marked.push([key, f]);
+  }
+  $('marks').replaceChildren(...marked.map(([key, f]) => {
     const mark = el('button', { text: f.short, data: { key }, ariaLabel: `${f.short} at ${formatTime(f.at)}` });
-    mark.style.left = f.at / length * 100 + '%';
+    mark.style.left = `clamp(60px, ${f.at / length * 100}%, 100% - 60px)`; // keeps the text inside
     return mark;
   }));
 }

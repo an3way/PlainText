@@ -73,8 +73,9 @@ const findings = {
     what: 'shop.example has no HTTPS, so the login form crossed the network as normal readable text.',
     why: 'Anyone on the same Wi-Fi could copy it. If you use that password elsewhere, those accounts are at risk too.',
     fix: 'Change the password, and don’t log in to this site until it uses HTTPS.',
-    proof: 'POST /login HTTP/1.1\nHost: shop.example\n\nemail=sam@mail.example\npassword=',
-    secret: 'sunflower22', // shown after the proof, hidden until the person asks
+    // The secret part stays hidden until the person asks for it.
+    proof: ['POST /login HTTP/1.1\nHost: shop.example\n\nemail=sam@mail.example\npassword=', { secret: 'sunflower22' }],
+    sure: 'Sure. The password can be read in the recording.',
   },
   scan: {
     node: 'odd', at: 36, color: '#ff8f6b',
@@ -82,7 +83,8 @@ const findings = {
     what: '192.168.1.66 tried 24 different ports in under 3 seconds. All of them were closed.',
     why: 'Scanning is how people look for a way in. It can also be a harmless network tool, so find out whose device it is.',
     fix: 'Check the device list on your router. If nobody recognises it, change the Wi-Fi password.',
-    proof: sentBy('scan', 'odd').slice(0, 5).map(p => `${p.time.toFixed(2)}s  ${p.info}`).join('\n') + '\nand 19 more',
+    proof: [sentBy('scan', 'odd').slice(0, 5).map(p => `${p.time.toFixed(2)}s  ${p.info}`).join('\n') + '\nand 19 more'],
+    sure: 'Sure about the attempts, not about the reason. Normal network tools do the same.',
   },
   dns: {
     node: 'router', at: 46, color: '#ffc46b',
@@ -91,7 +93,8 @@ const findings = {
     why: 'Malware can hide data inside names like these. Some normal apps do it as well, so this is a clue and not proof.',
     fix: 'Find out which program made the requests before you block anything.',
     // Cut "Where is " and "?" so only the name is left.
-    proof: sentBy('dns', 'you').slice(0, 3).map(p => p.info.slice(9, -1)).join('\n'),
+    proof: [sentBy('dns', 'you').slice(0, 3).map(p => p.info.slice(9, -1)).join('\n')],
+    sure: 'Not sure. Content networks and antivirus programs also use names like these.',
   },
   http: {
     node: 'news', at: 8.4, color: '#c99aff',
@@ -99,7 +102,8 @@ const findings = {
     what: 'news.example sent its pages unencrypted.',
     why: 'Others on the network can see which pages you read, or change them on the way.',
     fix: 'Turn on HTTPS-only mode in your browser.',
-    proof: sentBy('http', 'you').map(p => p.info).join('\n'),
+    proof: [sentBy('http', 'you').map(p => p.info).join('\n')],
+    sure: 'Sure. The page itself can be read in the recording.',
   },
 };
 

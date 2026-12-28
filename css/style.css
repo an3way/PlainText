@@ -37,12 +37,12 @@ h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var
 #panel h3{font-size:14px;font-weight:500;color:var(--soft);margin-top:18px}
 #panel .lead{color:var(--soft);margin-top:8px}
 #panel .about{margin-top:14px}
-#list{display:grid;gap:4px;margin:16px -12px -12px}
-#list button{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:baseline;padding:11px 12px;border-radius:14px}
-#list button:hover{background:rgba(255,255,255,.1)}
-#list i{width:10px;height:10px;border-radius:50%;background:var(--c)}
-#list b{font-weight:400;overflow-wrap:anywhere}
-#list span{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+.list{display:grid;gap:4px;margin:16px -12px -12px}
+.list button{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:baseline;padding:11px 12px;border-radius:14px}
+.list button:hover{background:rgba(255,255,255,.1)}
+.list i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.list b{font-weight:400;overflow-wrap:anywhere}
+.list span{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
 .proof{font:14px/1.6 "Geist Mono",monospace;background:rgba(0,0,0,.42);border-radius:14px;padding:12px 14px;margin-top:16px;overflow-wrap:anywhere;white-space:pre-wrap}
 .proof b{color:var(--red);font-weight:500}
 .back{min-height:44px;margin:-10px 0 4px;color:var(--soft)}

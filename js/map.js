@@ -86,8 +86,11 @@ function positions(count) {
   });
 }
 
+/* ---------- findings ---------- */
+const COLORS = { password: '#ff5a6a', portscan: '#ff8f6b', dns: '#ffc46b', nohttps: '#c99aff' };
+
 /* ---------- everything together ---------- */
-export function buildMap({ packets, own, loopback }) {
+export function buildMap({ packets, own, loopback }, problems = []) {
   const ownSet = new Set(own);
   const ownNetworks = new Set(own.map(networkOf).filter(Boolean));
   const isLocal = address => isPrivate(address) || ownNetworks.has(networkOf(address));
@@ -131,6 +134,10 @@ export function buildMap({ packets, own, loopback }) {
 
   // Second pass: find the other side of every packet.
   const start = packets.reduce((min, p) => p.seconds === null ? min : Math.min(min, p.seconds + p.nanos / 1e9), Infinity);
+  const problemOf = new Map(); // packet → key of its finding
+  problems.forEach((problem, i) => {
+    for (const p of problem.packets) if (!problemOf.has(p)) problemOf.set(p, 'f' + i);
+  });
   const rows = packets.map(p => {
     const [type, info] = describe(p);
     const time = p.seconds === null ? 0 : p.seconds + p.nanos / 1e9 - start;
@@ -151,11 +158,13 @@ export function buildMap({ packets, own, loopback }) {
       if (type === 'TLS' || type === 'QUIC') place.tls = true;
       if (type === 'HTTP') place.http = true;
     }
-    return { time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
+    const finding = problemOf.get(p);
+    if (finding && place) place.bad = true;
+    return { packet: p, finding, time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
   });
 
   const ranked = [...places.values()].sort((a, b) =>
-    (b.kind === 'router') - (a.kind === 'router') || b.bytes - a.bytes);
+    Boolean(b.bad) - Boolean(a.bad) || (b.kind === 'router') - (a.kind === 'router') || b.bytes - a.bytes);
   // A group of one would not save any space.
   const shownCount = ranked.length <= MAX_SITES + 1 ? ranked.length : MAX_SITES;
   const shown = ranked.slice(0, shownCount);
@@ -175,14 +184,14 @@ export function buildMap({ packets, own, loopback }) {
     nodes['n' + i] = {
       name: place.name,
       ip: shorten([...place.addresses], 3) || 'inside this computer',
-      pos: spots[i], kind: place.kind, bytes: place.bytes, about: aboutNode(place),
+      pos: spots[i], kind: place.kind, bytes: place.bytes, bad: place.bad, about: aboutNode(place),
       lock: place.http ? 'open' : place.tls ? 'closed' : null,
     };
   });
   if (rest.length) {
     for (const place of rest) keys.set(place, 'others');
     nodes.others = {
-      name: `${rest.length} others`, ip: 'Several addresses', pos: spots.at(-1), kind: 'group',
+      name: `${rest.length} others`, ip: 'Several addresses', pos: spots.at(-1), kind: 'group', bad: rest.some(place => place.bad),
       bytes: rest.reduce((sum, place) => sum + place.bytes, 0),
       about: `The connections with less traffic: ${shorten(rest.map(place => place.name), 12)}.`,
     };
@@ -190,15 +199,27 @@ export function buildMap({ packets, own, loopback }) {
 
   const label = (address, place) =>
     ownSet.has(address) ? nodes.you.name : isGroupAddress(address) ? 'Everyone nearby' : place ? place.name : address;
-  const result = rows.map(({ time, type, info, place, outgoing, src, dst }) => {
+  const result = rows.map(({ finding, time, type, info, place, outgoing, src, dst }) => {
     const key = place ? keys.get(place) : null;
     let fromName = label(src, place);
     let toName = label(dst, place);
     if (loopback && place) [fromName, toName] = outgoing ? [nodes.you.name, place.name] : [place.name, nodes.you.name];
-    return { time, type, info, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you' };
+    return { time, type, info, finding, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you' };
   });
   result.sort((a, b) => a.time - b.time);
-  return { nodes, packets: result, findings: {} };
+
+  const rowOf = new Map(rows.map(row => [row.packet, row]));
+  const findings = {};
+  problems.forEach(({ packets: involved, kind, ...texts }, i) => {
+    const involvedRows = involved.map(p => rowOf.get(p));
+    const node = involvedRows.find(row => row.place);
+    findings['f' + i] = {
+      ...texts, color: COLORS[kind],
+      at: involvedRows.reduce((min, row) => Math.min(min, row.time), Infinity),
+      node: node ? keys.get(node.place) : 'you',
+    };
+  });
+  return { nodes, packets: result, findings };
 }
 
 function shorten(list, max) {

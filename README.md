@@ -1,14 +1,16 @@
 # Plaintext
 
+[![Tests](https://github.com/an3way/PlainText/actions/workflows/test.yml/badge.svg)](https://github.com/an3way/PlainText/actions/workflows/test.yml)
+
 A network traffic analyser that runs entirely in the browser. Open a `.pcap` or `.pcapng` recording, see it as a live 3D map, and get its security problems explained in plain words.
 
-**[Open the site](https://an3way.github.io/PlainText/)** and press **Demo**.
+**[Open the site](https://an3way.github.io/PlainText/)** and choose **Take the tour**. It takes about a minute.
 
-![The demo: a sign-in to a site without HTTPS, and the password that anyone on the network could read](docs/demo.gif)
+![The demo: a password sent without encryption, a scan of 100 ports, and unusual DNS lookups](docs/demo.gif)
 
 ## Why I made it
 
-I enjoy taking network traffic apart to see how systems exchange information, and I like the moments when something out of the ordinary shows up, because it can be noticed and fixed. Tools such as Wireshark show everything, which is hard for a beginner to read. Plaintext shows what matters first, and the packets behind it.
+I enjoy taking network traffic apart to see how systems exchange information, and I like the moments when something out of the ordinary shows up, because it can be noticed and fixed. Wireshark shows everything, which is hard for a beginner to read. Plaintext shows what matters first, and the packets behind it.
 
 ## What it finds
 
@@ -25,44 +27,60 @@ I enjoy taking network traffic apart to see how systems exchange information, an
 
 Every finding shows its evidence and how certain it is. Most also include a `tshark` command, so the result can be confirmed independently.
 
-## Features
+It can also follow a conversation, list transferred files with their SHA-256, compare two recordings, decrypt your own TLS traffic with a key file, and save a report without the passwords it found.
 
-- **Names instead of addresses.** Sites are named from HTTP, TLS, QUIC, certificates or DNS, and local devices from DHCP, mDNS, LLMNR, NetBIOS or UPnP. The map always says where a name came from.
-- **The story of a recording.** Up to 12 events in order of time, each marked *Sure*, *Likely* or *Guess* and linked to its packets.
-- **Transferred data.** Requests, form fields and files with type, size and SHA-256, a "Follow stream" view, and a decoder for Base64, hex, URL encoding and JWT.
-- **Decryption with your own keys.** With the key file of your browser (`SSLKEYLOGFILE`), TLS 1.2 and 1.3 connections that use AES-GCM can be read, including HTTP/2.
-- **Analyst tools.** Conversations, protocol shares, a packet filter such as `host:mugglow.test proto:http`, a comparison of two recordings, and a Markdown report without the passwords that were found.
-- **Network profile.** What each device reveals without anybody reading a message.
-- **Other protocols.** Print jobs, MQTT messages from smart home devices, and unencrypted phone calls.
+## Security by design
 
-## Privacy and security
+A recording can hold passwords, and it can be made by an attacker.
 
-Recordings can hold passwords and private addresses, and they can be made by an attacker. The design follows from that:
-
-- **Nothing is uploaded.** JavaScript reads the file on your own computer. Keys stay in the memory of the tab.
-- **Connections to other sites are blocked** by a Content Security Policy. Three.js and the fonts are part of the project.
+- **Nothing is uploaded.** JavaScript reads the file on your own computer, and a Content Security Policy blocks connections to other sites.
 - **The file is not trusted.** Every length is checked before use, and text from packets is never inserted as HTML.
-- **Secrets are hidden** until you press "Show".
+- **Secrets stay hidden** until you press "Show".
+
+## Case study: the scan that lasted 82.5 seconds
+
+**Problem.** In my first lab recording, the port scan was reported as lasting 82.5 seconds. It really took about 0.1.
+
+**Cause.** The detector counted a normal visit to the same server, 82 seconds earlier, as the start of the scan. The generated test traffic never contained a visit and a scan between the same two machines, so no test noticed.
+
+**Fix.** A new test failed first, which proved that it catches the bug. Then the detector was corrected. The next recording showed a second case, a sign-in just after the scan, which got its own test and fix.
+
+**Lesson.** Generated test data only contains the situations somebody thought of. Real recordings contain the others.
+
+## How it was tested
+
+151 automated tests cover dangerous traffic, normal traffic that must raise no alarm, and damaged files. They run on every change. Results were also compared with independent sources:
+
+| What | Compared with | Result |
+| --- | --- | --- |
+| TLS 1.3 and QUIC decryption | Examples in RFC 8448 and RFC 9001 | Match |
+| Decrypted HTTPS, including HTTP/2 | `tshark` with the same keys | Same text |
+| TCP conversations | `tshark` | Same connections and packets |
+| Transferred files | SHA-256 of the originals | Same |
+
+Most of these recordings were generated. Passwords, missing HTTPS, port scans and unusual DNS were also tested on recordings between two virtual machines. The other detectors still need that lab test.
+
+## The lab
+
+The demo was recorded between two Kali Linux virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`). The other signs in with an invented password, scans it and sends random DNS lookups (`demo/record.sh`).
+
+Only record and scan networks and devices that are your own, or that you have permission to test.
 
 ## How it works
 
-| Part | Job |
-| --- | --- |
-| `js/worker.js` | Runs the analysis in the background, so a large file does not freeze the page |
-| `js/parse/` | Reads the file, decodes packets, groups them into connections |
-| `js/detect/` | One detector for each kind of problem |
-| `js/data/`, `js/decrypt/` | Transferred data and files, TLS decryption with your keys |
-| `js/analyst/` | Commands, conversations, filter, report |
-| `js/map.js`, `js/story.js` | Decide what the map and the story show |
-| `js/scene.js`, `js/ui.js`, `js/tables.js` | Draw the map, the panels and the lists |
-
 Plain JavaScript modules, without a framework or a build step.
 
-## Testing
+| Part | Job |
+| --- | --- |
+| `js/parse/` | Reads the file, decodes packets, groups them into connections |
+| `js/detect/` | One detector for each kind of problem |
+| `js/decrypt/`, `js/data/` | TLS decryption with your keys, transferred data and files |
+| `js/analyst/` | Commands, conversations, filter, report |
+| `js/worker.js` | Runs the analysis in the background, so a large file does not freeze the page |
+| `js/scene.js`, `js/ui.js` | The 3D map and the panels |
+| `demo/`, `tools/`, `test/` | The lab, helper scripts with the Blender models, the tests |
 
-146 automated tests cover dangerous traffic, normal traffic that must raise no alarm, and damaged files. Results were also compared with `tshark`, `ffmpeg` and the published examples of RFC 8448 (TLS 1.3) and RFC 9001 (QUIC). The [development log](DEVLOG.md) lists what was checked, what went wrong and what is still to be tested.
-
-## Run it yourself
+To run it on your computer:
 
 ```
 git clone https://github.com/an3way/PlainText.git
@@ -72,17 +90,11 @@ python -m http.server
 
 Open http://localhost:8000. Run the tests with Node.js: `node --test`.
 
-## The lab
-
-The demo was recorded between two virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`). The other signs in, scans it and sends random DNS lookups (`demo/record.sh`). The login is invented. `demo/names.sh` and `demo/lab.py` create traffic for the other features.
-
-Only record and scan networks and devices that are your own, or that you have permission to test.
-
 ## Limitations
 
 - Encrypted content stays closed without your own keys. ChaCha20 connections, QUIC content and Brotli files are not supported.
 - Wi-Fi recordings in monitor mode and files over 300 MB cannot be opened.
-- Slow port scans are not detected, and in busy recordings the smallest devices share one group on the map.
+- Slow port scans are not detected.
 - "Nothing suspicious found" does not prove that a network is safe.
 
 ## How it was made
@@ -91,4 +103,4 @@ I designed and led this project. The idea, the security and privacy rules and th
 
 ## Licenses
 
-Three.js uses the MIT License, and the Archivo and Geist fonts use the SIL Open Font License. Their texts are in `vendor/`. The list of network card makers comes from the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/) and is shortened by `tools/update-makers.mjs`.
+Three.js uses the MIT License, and the Archivo and Geist fonts use the SIL Open Font License. Their texts are in `vendor/`. The list of network card makers comes from the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/).

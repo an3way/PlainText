@@ -1,2 +1,5 @@
 # Shell scripts run on Linux and need Linux line endings.
 *.sh text eol=lf
+
+# Not written for this project, so GitHub does not count it in the language bar.
+vendor/** linguist-vendored

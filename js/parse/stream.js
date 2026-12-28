@@ -26,7 +26,19 @@ export function joinBytes(packets, max = MAX_STREAM) {
   }
   const data = new Uint8Array(end);
   for (const part of parts) data.set(part.data, part.offset);
-  return { data, packetAt: offset => parts.findLast(part => part.offset <= offset)?.packet ?? null };
+  return {
+    data,
+    packetAt(offset) { // halving the range is much faster than looking at every part
+      let low = 0;
+      let high = parts.length - 1;
+      while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (parts[middle].offset <= offset) low = middle;
+        else high = middle - 1;
+      }
+      return parts[low]?.packet ?? null;
+    },
+  };
 }
 
 // Takes the packets of one direction. Returns pieces without holes: { text, packetAt }.

@@ -41,6 +41,7 @@ function collectMacs(packets, isLocal) {
   for (const p of packets) {
     note(p.src, p.srcMac);
     note(p.dst, p.dstMac);
+    if (p.arp && p.arp.address !== '0.0.0.0') note(p.arp.address, p.arp.mac);
   }
   const macOf = (addresses, isRouter = false) => {
     const found = new Set(addresses.flatMap(address => [...macs.get(address) ?? []]));
@@ -96,6 +97,10 @@ function describe(p) {
     if (c.quic || c.server.port === 443) return ['QUIC', c.quic && c.serverName ? `Encrypted data, ${c.serverName}` : 'Encrypted data'];
     return ['UDP', `Data, ${p.size} bytes`];
   }
+  if (p.arp) {
+    const { asks, address, target, mac } = p.arp;
+    return ['ARP', asks && target !== address ? `Who has the address ${target}?` : `${address} is at ${mac}`];
+  }
   if (p.protocol === 'ARP') return ['ARP', 'Looks for a device in the local network'];
   if (p.protocol.startsWith('ICMP')) return [p.protocol, 'Network check or error message'];
   return [p.protocol, 'Other traffic'];
@@ -127,7 +132,7 @@ function positions(count) {
 }
 
 /* ---------- findings ---------- */
-const COLORS = { password: '#ff5a6a', portscan: '#ff8f6b', dns: '#ffc46b', nohttps: '#c99aff' };
+const COLORS = { password: '#ff5a6a', portscan: '#ff8f6b', dns: '#ffc46b', nohttps: '#c99aff', arp: '#ff6fb0', weak: '#e6d06b', upload: '#6bd5ff', beacon: '#7fe0b0' };
 
 /* ---------- everything together ---------- */
 export function buildMap({ packets, own, loopback, makers = null }, problems = []) {
@@ -218,12 +223,27 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     return place;
   }
 
+  // The place of a network card, also if it claims addresses of others.
+  const ownCards = new Set(packets.filter(p => p.src && ownSet.has(p.src)).map(p => p.srcMac));
+  function placeOfCard(mac, address) {
+    const [known] = addressesOf(mac);
+    if (known || macOf([address]) === mac) return resolvers.has(known ?? address) ? findPlace({}, known ?? address) : deviceAt(known ?? address);
+    return placeFor(`device ${mac}`, `Unknown device ${mac.slice(-5)}`, 'device', { card: mac });
+  }
+
   // Second pass: find the other side of every packet.
   const start = packets.reduce((min, p) => p.seconds === null ? min : Math.min(min, p.seconds + p.nanos / 1e9), Infinity);
   const problemOf = new Map(); // packet → key of its finding
   problems.forEach((problem, i) => {
     for (const p of problem.packets) if (!problemOf.has(p)) problemOf.set(p, 'f' + i);
   });
+  // Devices that lead the traffic of others through themselves.
+  const suspects = new Map();
+  for (const { kind, mac, address } of problems) {
+    if (kind !== 'arp' || ownCards.has(mac)) continue;
+    suspects.set(mac, placeOfCard(mac, address));
+    Object.assign(suspects.get(mac), { bad: true, card: mac });
+  }
   const rows = packets.map(p => {
     const [type, info] = describe(p);
     const time = p.seconds === null ? 0 : p.seconds + p.nanos / 1e9 - start;
@@ -236,17 +256,20 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
         place = findPlace(p, p.dst);
       } else if (outgoing) place = findPlace(p, p.dst);
       else if (ownSet.has(p.dst) || isGroupAddress(p.dst)) place = findPlace(p, p.src);
+    } else if (p.arp && p.arp.address !== '0.0.0.0' && !ownCards.has(p.arp.mac) && !ownSet.has(p.arp.address)) {
+      place = placeOfCard(p.arp.mac, p.arp.address); // only who speaks, because a question can be about nobody
     }
     if (place) {
       place.packets++;
       place.bytes += p.length;
-      if (!loopback) place.addresses.add(outgoing ? p.dst : p.src);
+      if (!loopback && (!p.arp || addressesOf(p.arp.mac).includes(p.arp.address))) place.addresses.add(p.arp ? p.arp.address : outgoing ? p.dst : p.src);
       if (type === 'TLS' || type === 'QUIC') place.tls = true;
       if (type === 'HTTP') place.http = true;
     }
     const finding = problemOf.get(p);
     if (finding && place) place.bad = true;
-    return { packet: p, finding, time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
+    const via = place && suspects.get(outgoing ? p.dstMac : p.srcMac);
+    return { packet: p, via: via && via !== place && !p.arp ? via : null, finding, time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
   });
 
   const ranked = [...places.values()].sort((a, b) =>
@@ -265,6 +288,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
         : 'Probably the computer that made this recording. We guess it from the traffic.',
     },
   };
+  const between = new Set(rows.map(row => row.via));
   const spots = positions(shown.length + (rest.length ? 1 : 0));
   const keys = new Map(); // keys are our own, so a name from a packet can never clash with them
   shown.forEach((place, i) => {
@@ -273,9 +297,10 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
       name: place.name,
       deviceName: place.deviceName ?? null, nameFrom: place.nameFrom ?? null, model: place.model ?? null, modelFrom: place.modelFrom ?? null, sites: place.sites ?? [],
       ip: shorten([...place.addresses].sort((a, b) => a.includes(':') - b.includes(':')), 3) || 'inside this computer',
-      pos: spots[i], kind: place.kind, bytes: place.bytes, bad: place.bad, about: aboutNode(place),
+      pos: spots[i], kind: place.kind, bytes: place.bytes, bad: place.bad,
+      about: aboutNode(place) + (between.has(place) ? ' Traffic of others goes through this device.' : ''),
       lock: place.http ? 'open' : place.tls ? 'closed' : null,
-      ...cardOf(place.kind === 'device' || place.kind === 'router' ? place.addresses : [], place.kind === 'router'),
+      ...place.card ? { mac: place.card, maker: describeMac(place.card, makers) } : cardOf(place.kind === 'device' || place.kind === 'router' ? place.addresses : [], place.kind === 'router'),
     };
   });
   if (rest.length) {
@@ -290,12 +315,16 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
   rows.sort((a, b) => a.time - b.time);
   const label = (address, place) =>
     ownSet.has(address) ? nodes.you.name : isGroupAddress(address) ? 'Everyone nearby' : place ? place.name : address;
-  const result = rows.map(({ finding, time, type, info, place, outgoing, src, dst }) => {
+  const result = rows.map(({ packet: p, via, finding, time, type, info, place, outgoing, src, dst }) => {
     const key = place ? keys.get(place) : null;
     let fromName = label(src, place);
     let toName = label(dst, place);
     if (loopback && place) [fromName, toName] = outgoing ? [nodes.you.name, place.name] : [place.name, nodes.you.name];
-    return { time, type, info, finding, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you' };
+    const more = via ? { via: keys.get(via) } : {}; // the device in the middle
+    return {
+      time, type, info, finding, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you', ...more,
+      src: p.src, dst: p.dst, srcPort: p.srcPort, dstPort: p.dstPort, protocol: p.protocol,
+    };
   });
 
   const rowOf = new Map(rows.map(row => [row.packet, row]));
@@ -306,7 +335,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     findings['f' + i] = {
       ...texts, color: COLORS[kind],
       at: involvedRows.reduce((min, row) => Math.min(min, row.time), Infinity),
-      node: node ? keys.get(node.place) : 'you',
+      node: suspects.has(texts.mac) ? keys.get(suspects.get(texts.mac)) : node ? keys.get(node.place) : 'you',
     };
   });
   // The story needs the decoded packets. They can hold passwords, so they are not returned to the page.

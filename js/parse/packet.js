@@ -1,4 +1,5 @@
 // Opens one packet layer by layer: link, IP, TCP or UDP, DNS.
+import { readArp } from './arp.js';
 import { readLink } from './ethernet.js';
 import { readIp } from './ip.js';
 import { readTcp } from './tcp.js';
@@ -37,13 +38,17 @@ export function decodePacket({ seconds, nanos, linkType, originalLength, data })
   if (!link) return packet;
   packet.srcMac = link.srcMac;
   packet.dstMac = link.dstMac;
-  if (link.network === 'ARP') packet.protocol = 'ARP';
+  if (link.network === 'ARP') {
+    packet.protocol = 'ARP';
+    packet.arp = readArp(link.payload);
+  }
   if (link.network !== 'IPv4' && link.network !== 'IPv6') return packet;
 
   const ip = readIp(link.network, link.payload);
   if (!ip) return packet;
   packet.src = ip.src;
   packet.dst = ip.dst;
+  packet.ttl = ip.ttl;
   packet.protocol = NAMES[ip.protocol] ?? 'other';
   if (ip.laterFragment) return packet;
 

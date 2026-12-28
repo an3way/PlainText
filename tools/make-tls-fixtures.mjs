@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import http2 from 'node:http2';
+import tls from 'node:tls';
 import https from 'node:https';
 
 const folder = mkdtempSync(join(tmpdir(), 'tls-'));
@@ -15,8 +17,9 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyo
 const files = { key: readFileSync(keyFile), cert: readFileSync(certFile) };
 rmSync(folder, { recursive: true });
 
-async function record(version, ciphers) {
-  const server = https.createServer({ ...files, minVersion: version, maxVersion: version, ciphers, ALPNProtocols: ['http/1.1'] }, (req, res) => {
+async function record(version, ciphers, isHttp2 = false) {
+  const create = isHttp2 ? http2.createSecureServer : https.createServer;
+  const server = create({ ...files, minVersion: version, maxVersion: version, ciphers, ALPNProtocols: [isHttp2 ? 'h2' : 'http/1.1'] }, (req, res) => {
     req.resume().on('end', () => {
       res.setHeader('Content-Type', 'text/plain');
       res.end(`Hello from the lab, you asked for ${req.url}\n`);
@@ -42,10 +45,26 @@ async function record(version, ciphers) {
     request.on('error', fail);
     request.end(body);
   });
-  await ask('/secret-page', 'user=demo&password=not-a-real-password');
+  const askHttp2 = (path, count) => new Promise((done, fail) => {
+    const session = http2.connect(`https://lab.example:${relay.address().port}`, { host: '127.0.0.1', servername: 'lab.example', rejectUnauthorized: false,
+      createConnection: () => {
+        const socket = tls.connect({ host: '127.0.0.1', port: relay.address().port, servername: 'lab.example', rejectUnauthorized: false, ALPNProtocols: ['h2'] });
+        socket.on('keylog', line => { keys += line; });
+        return socket;
+      } });
+    session.on('error', fail);
+    let open = count;
+    for (let i = 1; i <= count; i++) {
+      const stream = session.request({ ':path': `${path}/${i}`, ':method': 'POST', cookie: 'id=not-a-real-session' });
+      stream.resume().on('end', () => { if (--open === 0) session.close(() => setTimeout(done, 100)); });
+      stream.end('user=demo');
+    }
+  });
+  if (isHttp2) await askHttp2('/page', 3);
+  else await ask('/secret-page', 'user=demo&password=not-a-real-password');
   server.close();
   relay.close();
-  server.closeAllConnections();
+  server.closeAllConnections?.();
   return { keys, chunks };
 }
 
@@ -55,6 +74,7 @@ const result = {
   tls13_256: await record('TLSv1.3', 'TLS_AES_256_GCM_SHA384'),
   tls12: await record('TLSv1.2', 'ECDHE-RSA-AES128-GCM-SHA256'),
   tls12_256: await record('TLSv1.2', 'ECDHE-RSA-AES256-GCM-SHA384'),
+  http2: await record('TLSv1.3', 'TLS_AES_128_GCM_SHA256', true),
   tls13_chacha: await record('TLSv1.3', 'TLS_CHACHA20_POLY1305_SHA256'),
 };
 writeFileSync(new URL('../test/fixtures/tls.json', import.meta.url), JSON.stringify(result, null, 1) + '\n');

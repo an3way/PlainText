@@ -9,7 +9,7 @@ const MAX_SHOWN = 5;
 const REQUEST = /(GET|POST|PUT|PATCH) (\S{1,8000}) HTTP\/1\.[01]\r\n/g;
 
 // "userPassword", "user_password" and "user[password]" all count. "passenger" does not.
-function isPasswordField(name) {
+export function isPasswordField(name) {
   const words = name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
   return /(^|[^a-z])(pass|password|passwd|passwort|passphrase|passcode|pwd|psw)([^a-z]|$)/.test(words);
 }
@@ -30,7 +30,7 @@ function jsonFields(text) {
   }
 }
 
-function bodyFields(headers, body) {
+export function bodyFields(headers, body) {
   if (/\r\ncontent-type:[^\r]*json/i.test(headers)) return jsonFields(body);
   if (/\r\ncontent-type:[^\r]*multipart\/form-data/i.test(headers)) {
     return [...body.matchAll(/name="([^"\r\n]{1,200})"\r\n\r\n([^\r\n]{0,1000})\r\n/g)].map(m => [m[1], m[2]]);

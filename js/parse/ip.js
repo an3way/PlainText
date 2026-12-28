@@ -34,6 +34,7 @@ function readIpv4(data) {
     src: ipv4Address(data, 12),
     dst: ipv4Address(data, 16),
     protocol: data[9],
+    ttl: data[8], // every router on the way takes one off
     laterFragment: (u16(data, 6) & 0x1fff) !== 0, // the ports are only in the first fragment
     payload: data.subarray(headerLength, totalLength),
   };
@@ -48,7 +49,7 @@ const DESTINATION = 60;
 function readIpv6(data) {
   if (data.length < 40 || data[0] >> 4 !== 6) return null;
   const end = Math.min(data.length, 40 + (u16(data, 4) || data.length));
-  const packet = { src: ipv6Address(data, 8), dst: ipv6Address(data, 24), laterFragment: false };
+  const packet = { src: ipv6Address(data, 8), dst: ipv6Address(data, 24), ttl: data[7], laterFragment: false };
 
   // Extra headers can stand between IP and TCP or UDP. Each one names the next.
   let protocol = data[6];

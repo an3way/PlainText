@@ -6,6 +6,7 @@
 //   Likely  at least two different signs point to it
 //   Guess   only one sign points to it
 import { formatBytes, plural } from './format.js';
+import { findRhythm, isRegular } from './repeats.js';
 
 const MAX_EVENTS = 12;
 const MAX_STARTS = 3;        // connections told one by one, the rest becomes one event
@@ -16,20 +17,9 @@ const PAUSE = 5;             // a longer pause, in seconds, ends a transfer
 const STEADY_TIME = 20;      // seconds
 const STEADY_SHARE = 0.8;    // of these seconds must contain data
 
-const MIN_REPEATS = 5;       // connections
-const MIN_INTERVAL = 5;      // seconds, because pages open many connections at once
-const CLOSE_TO_MIDDLE = 0.15; // how far a value may be from the middle one
-const REGULAR_SHARE = 0.8;   // of all values must be that close
-
 const LEVELS = ['Guess', 'Likely', 'Sure'];
 const bySigns = count => count >= 2 ? 'Likely' : 'Guess';
 const weakest = (...levels) => LEVELS[Math.min(...levels.map(level => LEVELS.indexOf(level)))];
-
-const middleValue = values => [...values].sort((a, b) => a - b)[values.length >> 1];
-function isRegular(values) {
-  const middle = middleValue(values);
-  return values.filter(v => Math.abs(v - middle) <= middle * CLOSE_TO_MIDDLE).length >= values.length * REGULAR_SHARE;
-}
 
 /* ---------- places ---------- */
 // Everything the computer talked to, with the packets as { row, source, index, out }.
@@ -184,17 +174,14 @@ function repeatEvents(place, me) {
     seen.get(c).push(item);
   }
   return [...byPort.values()].flatMap(connections => {
-    if (connections.length < MIN_REPEATS) return [];
-    const starts = connections.map(c => seen.get(c)[0].row.time);
-    const gaps = starts.slice(1).map((time, i) => time - starts[i]);
-    const interval = middleValue(gaps);
-    if (interval < MIN_INTERVAL || !isRegular(gaps)) return [];
+    const rhythm = findRhythm(connections.map(c => seen.get(c)[0].row.time));
+    if (!rhythm) return [];
     const sameSize = isRegular(connections.map(c => c.bytes));
     const items = connections.flatMap(c => seen.get(c)).sort((a, b) => a.index - b.index);
     const [who, whom] = items[0].out ? [me, place.name] : [place.name, 'this computer'];
     return {
       kind: 'repeat', sure: weakest(bySigns(1 + sameSize), place.level), items, place,
-      text: `${who} contacted ${whom} about every ${Math.round(interval)} seconds, which looks automatic`,
+      text: `${who} contacted ${whom} about every ${Math.round(rhythm.interval)} seconds, which looks automatic`,
     };
   });
 }
@@ -220,6 +207,7 @@ function passwordEvent(problem, items, place, who) {
 }
 
 function findingEvent(problem, find, me) {
+  if (problem.kind === 'beacon' || problem.kind === 'upload') return []; // told as repeat and upload
   const items = problem.packets.map(p => find.item.get(p)).filter(Boolean).sort((a, b) => a.index - b.index);
   if (items.length === 0) return []; // traffic between two other devices
   const [first] = items;
@@ -232,6 +220,8 @@ function findingEvent(problem, find, me) {
     portscan: () => ({ sure: 'Sure', text: `${who} tried ${ports()} ports of ${first.out ? place.name : 'this computer'}` }),
     dns: () => ({ sure: 'Sure', text: `${who} looked up ${names()} long, random-looking names` }),
     nohttps: () => ({ sure: 'Sure', text: `${who} opened a page on ${first.out ? place.name : 'this computer'} without encryption` }),
+    arp: () => ({ sure: problem.level, text: `Two network cards claimed the address ${problem.address}` }),
+    weak: () => ({ sure: 'Sure', text: `${problem.title} at ${place.name}` }),
   }[problem.kind]();
   return [{ ...event, kind: problem.kind, items, place }];
 }

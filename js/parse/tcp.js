@@ -17,6 +17,8 @@ export function readTcp(data) {
     syn: (flags & 0x02) !== 0, // wants to open a connection
     rst: (flags & 0x04) !== 0, // refuses or breaks it
     ack: (flags & 0x10) !== 0, // confirms what has arrived
+    window: u16(data, 14), // how much it is ready to receive
+    options: data.subarray(20, headerLength),
     payload: data.subarray(headerLength),
   };
 }

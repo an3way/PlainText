@@ -18,7 +18,7 @@ const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // Each packet: time in seconds, sender, receiver, protocol, readable text, finding it belongs to.
 const packets = [];
-const add = (time, from, to, type, info, finding) => packets.push({ time, from, to, type, info, finding });
+const add = (time, from, to, type, info, finding, dstPort) => packets.push({ time, from, to, type, info, finding, dstPort });
 
 // A question from the laptop and the answer 0.35 s later.
 function pair(time, node, question, answer, type, finding) {
@@ -51,7 +51,7 @@ add(23.8, 'shop', 'you', 'HTTP', '302 Found, logged in', 'pass');
 // A port scan
 const ports = [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 993, 995, 1433, 3000, 3306, 3389, 5432, 5900, 6379, 8000, 8080, 8443];
 ports.forEach((port, i) => {
-  add(36 + i * 0.12, 'odd', 'you', 'TCP', `Is port ${port} open?`, 'scan');
+  add(36 + i * 0.12, 'odd', 'you', 'TCP', `Is port ${port} open?`, 'scan', port);
   add(36.08 + i * 0.12, 'you', 'odd', 'TCP', `Port ${port} closed`, 'scan');
 });
 
@@ -68,7 +68,7 @@ const sentBy = (finding, from) => packets.filter(p => p.finding === finding && p
 
 const findings = {
   pass: {
-    node: 'shop', at: 23.4, color: '#ff5a6a',
+    kind: 'password', node: 'shop', at: 23.4, color: '#ff5a6a',
     title: 'A password was sent in plain text', short: 'Password in plain text',
     what: 'shop.example has no HTTPS, so the login form crossed the network as normal readable text.',
     why: 'Anyone on the same Wi-Fi could copy it. If you use that password elsewhere, those accounts are at risk too.',
@@ -78,7 +78,7 @@ const findings = {
     sure: 'Sure. The password can be read in the recording.',
   },
   scan: {
-    node: 'odd', at: 36, color: '#ff8f6b',
+    kind: 'portscan', node: 'odd', at: 36, color: '#ff8f6b',
     title: 'A device checked your laptop for open ports', short: 'Port scan',
     what: '192.168.1.66 tried 24 different ports in under 3 seconds. All of them were closed.',
     why: 'Scanning is how people look for a way in. It can also be a harmless network tool, so find out whose device it is.',
@@ -87,7 +87,7 @@ const findings = {
     sure: 'Sure about the attempts, not about the reason. Normal network tools do the same.',
   },
   dns: {
-    node: 'router', at: 46, color: '#ffc46b',
+    kind: 'dns', node: 'router', at: 46, color: '#ffc46b',
     title: 'Unusual DNS lookups, worth checking', short: 'Unusual DNS',
     what: 'Your laptop asked for 14 long, random-looking names under sync.example.',
     why: 'Malware can hide data inside names like these. Some normal apps do it as well, so this is a clue and not proof.',
@@ -97,7 +97,7 @@ const findings = {
     sure: 'Not sure. Content networks and antivirus programs also use names like these.',
   },
   http: {
-    node: 'news', at: 8.4, color: '#c99aff',
+    kind: 'nohttps', node: 'news', at: 8.4, color: '#c99aff',
     title: 'A site was opened without HTTPS', short: 'No HTTPS',
     what: 'news.example sent its pages unencrypted.',
     why: 'Others on the network can see which pages you read, or change them on the way.',

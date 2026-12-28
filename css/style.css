@@ -150,6 +150,8 @@ tbody tr:hover{background:rgba(255,255,255,.07)}
 /* ---------- small screens ---------- */
 @media(max-width:820px){
   #view{position:absolute;inset:0 0 auto;height:50%}
+  #glow{position:fixed} /* the light goes on behind the panel, without a hard edge */
+  #stage{-webkit-mask-image:linear-gradient(#000 86%,transparent);mask-image:linear-gradient(#000 86%,transparent)}
   header{top:10px;left:14px;right:14px;gap:8px}
   h1{font-size:20px}
   h1 small{font-size:13px}

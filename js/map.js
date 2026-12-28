@@ -126,6 +126,7 @@ function aboutNode({ kind, tls, http, names, nameFrom, mayHide }) {
 
 // Places devices around the computer. With many of them every second one stands further out.
 function positions(count) {
+  if (count === 1) return [[-6.8, -1.6]]; // side by side, with room for what flies between them
   return Array.from({ length: count }, (_, i) => {
     const angle = i / count * 2 * Math.PI - Math.PI * 0.75;
     const [width, depth] = count <= 8 ? [6, 4.9] : i % 2 ? [7.8, 6.4] : [5.2, 4.3];

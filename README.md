@@ -91,4 +91,4 @@ I designed and led this project. The idea, the security and privacy rules and th
 
 ## Licenses
 
-Three.js uses the MIT License, and the Geist fonts use the SIL Open Font License. Their texts are in `vendor/`. The list of network card makers comes from the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/) and is shortened by `tools/update-makers.mjs`.
+Three.js uses the MIT License, and the Archivo and Geist fonts use the SIL Open Font License. Their texts are in `vendor/`. The list of network card makers comes from the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/) and is shortened by `tools/update-makers.mjs`.

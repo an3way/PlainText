@@ -130,6 +130,19 @@ test('a port scan, with closed ports and with a silent firewall', () => {
   assert.match(findPortScans(traffic(knock(portList(20), { src: ME, dst: SITE })))[0].title, /^This computer/);
 });
 
+test('a normal visit long before or after the scan is not counted as part of it', () => {
+  const pair = { src: ME, dst: SITE };
+  const before = knock([443], { ...pair, answer: 'open' });
+  clock += 80;
+  const scan = knock(portList(20), { ...pair, gap: 0.01 });
+  clock += 80;
+  const after = knock([8443], { ...pair, answer: 'open' });
+  const [finding, ...rest] = findPortScans(traffic([...before, ...scan, ...after]));
+  assert.equal(rest.length, 0);
+  assert.match(finding.what, /tried 20 different ports of 192\.0\.2\.80 in 0\.\d seconds/);
+  assert.equal(finding.packets.length, 20);
+});
+
 test('normal connections are not a port scan', () => {
   const quiet = {
     'only 14 ports': knock(portList(14)),

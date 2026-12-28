@@ -1,0 +1,82 @@
+# Stage records
+
+How Plaintext was built, including what went wrong. The site is made in six stages, and each one is checked before the next begins.
+
+**Who did what:** the code is written with Claude Code, an AI assistant. I choose what to build, set the rules, run the lab machines and make the recordings. After each stage I answer questions about how it works, so that I can explain every part.
+
+## Stage 1: Split the design sketch into files
+
+- The one-page sketch became separate files for styles, the 3D scene and the panels.
+- Three.js and the fonts are stored in the project, not loaded from another server. No other server learns who visits the site or can change its code.
+
+## Stage 2: Read the file
+
+- The browser reads `.pcap` and `.pcapng` files itself. Nothing is uploaded.
+- The parser does not trust the lengths written in a file, because a stranger could have made it.
+- **Tested with:** cut-off files, impossible lengths, files that are not captures, and randomly damaged files. They must give a clear message and never freeze the page.
+
+## Stage 3: Decode the packets
+
+- Ethernet, IPv4, IPv6, TCP, UDP and DNS are decoded, and packets are grouped into connections.
+- The site works out which computer made the recording.
+- **Tested with:** DNS names that jump in circles, false sizes, reused ports, and recordings that start in the middle of a connection.
+
+## Stage 4: Show real traffic on the map
+
+- The map, the timeline and the packet list use data from the opened file.
+- With many addresses, the biggest are shown and the rest become one group.
+- Names of HTTPS sites come from the start of the encrypted connection, if they are visible there.
+
+## Stage 5: Find problems
+
+- Four detectors: passwords in plain text, pages without HTTPS, port scans and unusual DNS lookups.
+- Every detector is tested on dangerous traffic and on normal traffic, where it must stay silent.
+- Every finding shows its proof and says how sure it is.
+- **What I learned:** a false positive is an alarm when nothing happened. After too many of them, people stop believing the alarms, ignore a real one, and a small problem grows into a big one. This is called alert fatigue.
+
+## Stage 6: Record a real demo (in progress)
+
+### The lab
+
+Two Kali Linux virtual machines in VirtualBox share an internal network. It has no internet and no connection to the home network.
+
+| Machine | Address | Job |
+| --- | --- | --- |
+| client | `10.0.0.1` | visits the site, scans, sends DNS lookups, records |
+| server | `10.0.0.2` | runs Mugglow, an invented coffee shop without HTTPS (`demo/coffee.py`) |
+
+The login is invented too.
+
+### Test 1: the first recording
+
+The client recorded its own traffic with `tcpdump` and did three things:
+
+1. Signed in to the coffee shop over HTTP.
+2. Scanned ports 1 to 100 of the server with `nmap`.
+3. Looked up 15 long random names with `dig`.
+
+Result: 269 packets, and all four detectors found their problem.
+
+| Finding | What the site showed | Correct? |
+| --- | --- | --- |
+| Password in plain text | the invented user name and password | yes |
+| Port scan | 100 ports, 1 open, "in 82.5 seconds" | **wrong time** |
+| Unusual DNS | 15 random names under `updates.test` | yes |
+| No HTTPS | `GET /` and `POST /login` | yes |
+
+### The bug it found
+
+The scan really took about 0.1 seconds. The detector had counted the normal visit to the coffee shop, 82 seconds earlier, as the start of the scan. The generated test traffic never had a normal visit and a scan between the same two machines, so no test noticed.
+
+How it was fixed:
+
+1. A new test with a normal visit before and after a scan. It failed, which proved that it catches the bug.
+2. The detector now keeps only the attempts made while many ports were being tried.
+3. All 53 tests pass, and the same recording now says "0.1 seconds". Three ordinary recordings still give no findings.
+
+**Lesson:** generated test data only contains the situations somebody thought of. Real recordings contain the others.
+
+### Smaller problems
+
+- The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.
+- Fixing that left more than four quiet minutes in the recording, so the demo will be recorded again.

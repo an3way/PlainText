@@ -11,21 +11,25 @@ const MAX_OPEN_SHARE = 0.5;
 
 const timeOf = p => p.seconds + p.nanos / 1e9;
 
-// The largest number of different ports within the time window.
-function mostPorts(attempts) {
-  const inWindow = new Map();
+// Keeps the attempts made while many ports were tried within the time window.
+// A normal visit to the same device long before or after is not part of the scan.
+function duringScan(attempts) {
+  const inWindow = new Map(); // port → attempts
+  const scan = [];
   let start = 0;
-  let most = 0;
-  for (const { time, port } of attempts) {
+  let kept = 0; // everything before this place is already decided
+  for (const [i, { time, port }] of attempts.entries()) {
     inWindow.set(port, (inWindow.get(port) ?? 0) + 1);
     for (; time - attempts[start].time > WINDOW; start++) {
       const old = attempts[start].port;
       if (inWindow.get(old) === 1) inWindow.delete(old);
       else inWindow.set(old, inWindow.get(old) - 1);
     }
-    most = Math.max(most, inWindow.size);
+    if (inWindow.size < MIN_PORTS) continue;
+    for (let j = Math.max(start, kept); j <= i; j++) scan.push(attempts[j]);
+    kept = i + 1;
   }
-  return most;
+  return scan;
 }
 
 export function findPortScans({ packets, own }) {
@@ -38,9 +42,9 @@ export function findPortScans({ packets, own }) {
   }
 
   const findings = [];
-  for (const attempts of pairs.values()) {
-    attempts.sort((a, b) => a.time - b.time);
-    if (mostPorts(attempts) < MIN_PORTS) continue;
+  for (const all of pairs.values()) {
+    const attempts = duringScan(all.sort((a, b) => a.time - b.time));
+    if (attempts.length === 0) continue;
     const ports = new Map(); // port → how it answered
     for (const { port, time, connection: c } of attempts) {
       const answer = c.synAck ? 'open' : c.refused ? 'closed' : 'no answer';

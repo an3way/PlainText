@@ -23,7 +23,7 @@ export function findBeacons({ connections }) {
     const name = group.map(c => c.serverName ?? c.host).find(Boolean) ?? server.address;
     const sameSize = isRegular(group.map(c => c.bytes));
     return {
-      kind: 'beacon', title: 'Regular contact, like on a timer', short: 'Regular contact',
+      kind: 'beacon', filter: group[0].protocol === 'TCP' ? 'tcp.flags.syn == 1 && tcp.flags.ack == 0' : null, title: 'Regular contact, like on a timer', short: 'Regular contact',
       proof: [`${client.address} → ${name}, port ${server.port}\n${group.length} connections\nevery ${rhythm.interval.toFixed(1)} s, usually ±${rhythm.spread.toFixed(1)} s\n${sameSize ? 'about the same size each time' : 'different sizes'}`],
       what: `${client.address} contacted ${name} ${group.length} times, about every ${Math.round(rhythm.interval)} seconds. This is a program and not a person.`,
       why: 'Malware asks for new orders like this. Update checks, mail and weather apps look exactly the same.',

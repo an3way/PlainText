@@ -18,14 +18,14 @@ function badDates(c) {
 
 const CHECKS = [
   {
-    test: isOldTls, line: c => c.server.tls.version, short: 'Old TLS', title: 'Old encryption is still in use',
+    filter: 'tls.handshake.type == 2', test: isOldTls, line: c => c.server.tls.version, short: 'Old TLS', title: 'Old encryption is still in use',
     what: 'The server agreed to a TLS version that was retired in 2021.',
     why: 'The old versions have known weak points. An attacker on the way may be able to use them.',
     fix: 'Update the program or the device. If it is your server, turn off everything below TLS 1.2.',
     sure: 'Sure. The server names the version in its answer.',
   },
   {
-    test: badDates, line: badDates, short: 'Bad certificate', title: 'A certificate was not valid at that time',
+    filter: 'tls.handshake.type == 11 || tls.handshake.type == 2', test: badDates, line: badDates, short: 'Bad certificate', title: 'A certificate was not valid at that time',
     what: 'The server showed a certificate outside its dates.',
     why: 'The certificate proves that you talk to the right server. If people get used to warnings, they also accept a false one.',
     fix: 'If it is your server, renew the certificate. Otherwise don’t enter passwords there.',

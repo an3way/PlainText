@@ -16,7 +16,7 @@ async function open({ chunks, keys }, keyText = keys) {
   const connections = groupConnections(talk('192.0.2.5', 443, chunks.map(([side, hex]) => [side, fromHex(hex)])));
   await openHandshakes(connections);
   const result = await decryptAll(connections, readKeys(keyText));
-  const { rows } = await buildData(connections, p => ({ time: p.seconds, from: p.src, to: p.dst }));
+  const { rows } = await buildData(connections, [], p => ({ time: p.seconds, from: p.src, to: p.dst }));
   return { result, rows, c: connections[0] };
 }
 const textOf = row => row.text.map(part => part.secret ?? part).join('');

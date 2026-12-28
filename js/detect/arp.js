@@ -48,7 +48,7 @@ export function findArpSpoofing({ packets }) {
     const start = all[0].time;
     const shown = all.filter((claim, i) => i === 0 || claim.mac !== all[i - 1].mac);
     findings.push({
-      kind: 'arp', address, mac: suspect,
+      kind: 'arp', filter: `arp.src.proto_ipv4 == ${address}`, address, mac: suspect,
       title: isRouter ? 'Two devices claim to be the router' : 'Two devices claim the same address',
       short: 'ARP spoofing',
       proof: [shown.slice(0, MAX_SHOWN).map(claim => `+${(claim.time - start).toFixed(2)}s  ${address} is at ${claim.mac}`).join('\n')

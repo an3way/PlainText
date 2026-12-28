@@ -13,7 +13,7 @@ import { bytes, talk } from './helpers.js';
 
 const join = (...parts) => Uint8Array.from(Buffer.concat(parts.map(p => Buffer.from(p))));
 const place = p => ({ time: p.seconds + p.nanos / 1e9, from: p.src, to: p.dst });
-const table = packets => buildData(groupConnections(packets), place);
+const table = packets => buildData(groupConnections(packets), packets, place);
 const shown = parts => parts.map(p => p.secret === undefined ? p : '***').join('');
 
 test('several messages in one connection, with chunks and an answer to HEAD', () => {

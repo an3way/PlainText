@@ -1,6 +1,7 @@
 // Finds passwords that crossed the network without encryption:
-// HTTP forms, HTTP Basic, FTP (and POP3, which uses the same commands) and Telnet.
-import { joinStream, latin1 } from '../parse/stream.js';
+// HTTP forms, HTTP Basic, FTP (and POP3, which uses the same commands), Telnet and MQTT.
+import { readMqtt } from '../parse/mqtt.js';
+import { joinBytes, joinStream, latin1 } from '../parse/stream.js';
 
 const MAX_BODY = 64 * 1024;
 const MAX_SHOWN = 5;
@@ -97,6 +98,14 @@ function* commandPasswords(packets, port) {
   }
 }
 
+/* ---------- MQTT ---------- */
+function* mqttPasswords(packets) {
+  const { data, packetAt } = joinBytes(packets, MAX_BODY);
+  for (const { type, user, password, start } of readMqtt(data)) {
+    if (type === 'connect' && password) yield { way: 'MQTT (smart home)', user, secret: password, sure: true, packet: packetAt(start) };
+  }
+}
+
 /* ---------- Telnet ---------- */
 // Telnet mixes control codes into the text. They start with byte 255.
 function withoutControlCodes(data) {
@@ -149,6 +158,8 @@ function* telnetPasswords(packets, isFromClient) {
 }
 
 /* ---------- findings ---------- */
+const FILTERS = { FTP: 'ftp.request.command == "PASS"', POP3: 'pop.request.command == "PASS"', Telnet: 'telnet.data', 'MQTT (smart home)': 'mqtt.msgtype == 1' };
+
 export function findPasswords({ packets, connections }) {
   const packetsOf = new Map(connections.filter(c => c.protocol === 'TCP' && !c.tls).map(c => [c, []]));
   for (const p of packets) if (p.payload?.length) packetsOf.get(p.connection)?.push(p);
@@ -161,6 +172,7 @@ export function findPasswords({ packets, connections }) {
     const sent = all.filter(isFromClient);
     const found = c.server.port === 23 ? telnetPasswords(all, isFromClient)
       : c.http ? httpPasswords(sent)
+      : c.server.port === 1883 ? mqttPasswords(sent)
       : commandPasswords(sent, c.server.port);
     const place = c.host ?? c.server.address;
     for (const login of found) {
@@ -182,7 +194,7 @@ export function findPasswords({ packets, connections }) {
     }
     if (logins.length > MAX_SHOWN) proof.push(`\n\nand ${logins.length - MAX_SHOWN} more`);
     return {
-      kind: 'password',
+      kind: 'password', filter: [...new Set(logins.map(l => FILTERS[l.way] ?? 'tcp.len > 0'))].join(' || '),
       title: logins.length === 1 ? 'A password was sent in plain text' : `${logins.length} passwords were sent in plain text`,
       short: 'Password in plain text',
       proof,

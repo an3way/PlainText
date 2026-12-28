@@ -1,5 +1,6 @@
 // Finds many long, random-looking names under one domain.
 // Malware can hide data in such names, because DNS is allowed almost everywhere.
+import { isSafeName } from '../analyst/commands.js';
 
 const MIN_NAMES = 10;
 const MIN_LENGTH = 20;
@@ -37,7 +38,7 @@ export function findStrangeDns({ packets }) {
   }
 
   return [...domains].filter(([, { names }]) => names.size >= MIN_NAMES).map(([domain, { names, packets: found }]) => ({
-    kind: 'dns',
+    kind: 'dns', filter: isSafeName(domain) ? `dns.qry.name contains "${domain}"` : null,
     title: 'Unusual DNS lookups, worth checking',
     short: 'Unusual DNS',
     proof: [[...names].slice(0, MAX_SHOWN).join('\n') + `\nand ${names.size - MAX_SHOWN} more`],

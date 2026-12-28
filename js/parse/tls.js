@@ -40,7 +40,7 @@ export function readClientHello(data) {
 
 // Reads a ClientHello without the record around it. QUIC sends it like this too.
 export function readHello(hello) {
-  const found = { serverName: null, mayHideName: false, random: hello.subarray(6, 38), versions: [] };
+  const found = { serverName: null, mayHideName: false, random: hello.subarray(6, 38), extensions: [] };
   let offset = 4 + 2 + 32;                       // message header, version, random
   offset += 1 + hello[offset];                   // session id
   offset += 2 + u16(hello, offset);              // list of ciphers
@@ -52,6 +52,7 @@ export function readHello(hello) {
     const length = u16(hello, offset + 2);
     offset += 4;
     if (offset + length > hello.length) break;
+    if (found.extensions.length < 100) found.extensions.push(type);
     // Encrypted ClientHello. Browsers also send an empty one, so the name is not hidden for sure.
     if (type === ENCRYPTED_HELLO) found.mayHideName = true;
     if (type === SERVER_NAME && length >= 5) {

@@ -2,6 +2,10 @@
 import { bodyFields } from '../detect/passwords.js';
 import { isHttp2, readHttp2 } from '../decrypt/http2.js';
 import { cleanName } from '../names.js';
+import { formatBytes } from '../format.js';
+import { readMqtt } from '../parse/mqtt.js';
+import { callToWav, findCalls } from './calls.js';
+import { printedDocuments } from './printer.js';
 import { joinBytes, latin1 } from '../parse/stream.js';
 import { fileName, IMAGES, nameFromHeader, sha256, typeByContent, typeWarning } from './files.js';
 import { findHeader, readMessages } from './http.js';
@@ -66,8 +70,8 @@ export function conversationOf(c) {
   return requests.map((request, i) => ({ request, answer: answers[i] }));
 }
 
-// Returns { rows, files }. The files stay in the worker until the page asks for one.
-export async function buildData(connections, place) {
+// Returns { rows, files, sounds }. Files and sounds stay in the worker until the page asks for one.
+export async function buildData(connections, packets, place) {
   const rows = [];
   const files = [];
   let stored = 0;
@@ -127,11 +131,65 @@ export async function buildData(connections, place) {
     return true;
   }
 
+  // Lamps, sensors and switches.
+  function addMqtt(c, id) {
+    const { client, server } = streamsOf(c);
+    const sent = readMqtt(client.data);
+    if (sent[0]?.type !== 'connect') return false;
+    for (const [stream, messages] of [[client, sent], [server, readMqtt(server.data, sent[0].version)]]) {
+      for (const m of messages) {
+        if (rows.length >= MAX_ROWS) return true;
+        const topic = cut(m.topic ?? '');
+        const value = m.content && (readText(m.content) ?? formatBytes(m.content.length));
+        // By custom, a topic that ends like this carries an order and not a report.
+        const isOrder = /(^|\/)(set|cmnd|command)(\/|$)/i.test(topic);
+        rows.push({
+          connection: id, ...place(stream.packetAt(m.start)), size: m.content?.length ?? 0, encryption: encryptionOf(c), headers: [], files: [], note: null,
+          what: m.type === 'connect' ? `Smart home: ${cut(m.id || 'a device')} signs in`
+            : m.type === 'subscribe' ? `Smart home: wants to hear about ${topic}` : `Smart home: ${isOrder ? 'order to' : 'news from'} ${topic}`,
+          fields: m.type === 'connect' ? [...m.user ? [['user', cut(m.user)]] : [], ...m.password ? [['password', { secret: cut(m.password) }]] : []] : [],
+          text: value === undefined ? null : hideSecrets(value.slice(0, MAX_TEXT)),
+        });
+      }
+    }
+    return true;
+  }
+
+  async function addPrinted(c, id) {
+    const { client } = streamsOf(c);
+    for (const { start, data } of printedDocuments(client.data)) {
+      const file = await addFile(data, `printed-${files.length + 1}${{ 'application/pdf': '.pdf', 'application/postscript': '.ps' }[typeByContent(data)] ?? '.bin'}`, null, 'Printed');
+      rows.push({
+        connection: id, ...place(client.packetAt(start)), what: 'Document sent to a printer', size: data.length, encryption: encryptionOf(c), headers: [], fields: [], files: file ? [file] : [],
+        note: 'We don’t open documents here, because they can contain harmful code. Save it only if you trust it.',
+      });
+    }
+    return true;
+  }
+
+  const calls = findCalls(packets);
+  const sounds = [];
+  for (const call of calls) {
+    const sound = call.canPlay ? callToWav(call) : null;
+    if (sound) sounds.push(sound);
+    const length = call.duration === null ? 'not answered' : `${Math.round(call.duration)} s`;
+    rows.push({
+      connection: connections.indexOf(call.packet.connection), ...place(call.packet), what: `Phone call, ${call.from ?? 'unknown'} to ${call.to ?? 'unknown'}, ${length}`,
+      size: call.voices.flat().reduce((sum, part) => sum + part.data.length, 0), encryption: call.isEncrypted ? 'SRTP' : 'None', headers: [], fields: [], files: [],
+      sound: sound ? sounds.length - 1 : null,
+      note: call.isEncrypted ? 'The voice is encrypted (SRTP). It can’t be heard without the keys.'
+        : sound ? 'The voice is not encrypted. Everybody on the way could listen. Recording other people’s calls is illegal in many countries.'
+        : call.voices.length ? 'The voice uses a format that this site cannot play.' : 'There is no voice in this recording.',
+    });
+  }
+
   for (const [id, c] of connections.entries()) {
     if (rows.length >= MAX_ROWS) break;
     const size = c.list.reduce((sum, p) => sum + p.size, 0);
     if (!size || c.list.some(p => p.dns)) continue;
     if ((c.http || c.plain) && await addHttp(c, id)) continue;
+    if (c.protocol === 'TCP' && c.server.port === 1883 && addMqtt(c, id)) continue;
+    if (c.protocol === 'TCP' && c.server.port === 9100 && c.list.some(p => p.fromClient && p.size) && await addPrinted(c, id)) continue;
     const up = sizeOf(c.list.filter(p => p.fromClient));
     const isEncrypted = !c.plain && (c.tls || c.quic);
     rows.push({
@@ -141,7 +199,7 @@ export async function buildData(connections, place) {
     });
   }
   rows.sort((a, b) => a.time - b.time);
-  return { rows, files };
+  return { rows, files, sounds };
 }
 
 /* ---------- follow stream ---------- */

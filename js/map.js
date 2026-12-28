@@ -1,7 +1,9 @@
 // Turns decoded packets into what the page shows: devices, flying packets and short texts.
+import { commandFor, filterFor } from './analyst/commands.js';
 import { describeMac } from './makers.js';
 import { collectDeviceNames } from './names.js';
 import { isGroupAddress, isPrivate } from './parse/connections.js';
+import { buildProfiles, giveAdvice } from './profile.js';
 import { buildStory } from './story.js';
 
 const MAX_SITES = 10; // more would be hard to read, the rest goes into one group
@@ -323,7 +325,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     const more = via ? { via: keys.get(via) } : {}; // the device in the middle
     return {
       time, type, info, finding, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you', ...more,
-      src: p.src, dst: p.dst, srcPort: p.srcPort, dstPort: p.dstPort, protocol: p.protocol,
+      src: p.src, dst: p.dst, srcPort: p.srcPort, dstPort: p.dstPort, protocol: p.protocol, length: p.length,
     };
   });
 
@@ -333,7 +335,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     const involvedRows = involved.map(p => rowOf.get(p));
     const node = involvedRows.find(row => row.place);
     findings['f' + i] = {
-      ...texts, color: COLORS[kind],
+      ...texts, kind, color: COLORS[kind], filter: filterFor(involved, texts.filter), command: commandFor(filterFor(involved, texts.filter)),
       at: involvedRows.reduce((min, row) => Math.min(min, row.time), Infinity),
       node: suspects.has(texts.mac) ? keys.get(suspects.get(texts.mac)) : node ? keys.get(node.place) : 'you',
     };
@@ -342,7 +344,18 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
   const sources = rows.map(row => row.packet);
   const selfNamed = new Set([...places.values()].filter(place => place.nameFrom && place.nameFrom !== 'DNS').map(place => place.name));
   const story = buildStory({ nodes, packets: result }, sources, problems, { loopback, selfNamed });
-  return { nodes, packets: result, findings, story };
+  for (const event of story) {
+    event.filter = filterFor(event.packets.map(i => sources[i]));
+    event.command = commandFor(event.filter);
+  }
+  const profiles = loopback ? [] : buildProfiles({ nodes, packets: result }, sources);
+  // For the other tables: when a packet was sent and between whom. This stays in the worker.
+  const place = p => {
+    const { time, from, to, fromName, toName } = result[indexOf.get(p)] ?? { time: 0, fromName: 'unknown', toName: 'unknown' };
+    return { time, from: fromName, to: toName, node: (from === 'you' ? to : from) ?? null };
+  };
+  const indexOf = new Map(sources.map((p, i) => [p, i]));
+  return { place, nodes, packets: result, findings, story, profiles, advice: giveAdvice(profiles, problems.map(problem => problem.kind)) };
 }
 
 function shorten(list, max) {

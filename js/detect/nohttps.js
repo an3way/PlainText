@@ -29,7 +29,7 @@ export function findPagesWithoutHttps({ packets }) {
   return [...sites].map(([place, found]) => {
     const pages = [...new Set(found.filter(p => p.http.method).map(p => `${p.http.method} ${p.http.path.split('?')[0].slice(0, 80)}`))];
     return {
-      kind: 'nohttps',
+      kind: 'nohttps', filter: 'tcp.len > 0', // "http" alone would only find the last packet of a page
       title: 'A site was opened without HTTPS',
       short: 'No HTTPS',
       proof: [pages.slice(0, MAX_SHOWN).join('\n') + (pages.length > MAX_SHOWN ? `\nand ${pages.length - MAX_SHOWN} more` : '')],

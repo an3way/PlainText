@@ -74,7 +74,7 @@ export function findPortScans({ packets, own }) {
     const lines = [...ports].slice(0, MAX_SHOWN).map(([port, { time, answer }]) => `+${(time - start).toFixed(2)}s  port ${port}: ${answer}`);
     if (ports.size > MAX_SHOWN) lines.push(`and ${ports.size - MAX_SHOWN} more`);
     findings.push({
-      kind: 'portscan',
+      kind: 'portscan', filter: 'tcp.flags.syn == 1 && tcp.flags.ack == 0',
       title: byThisComputer ? 'This computer checked another device for open ports'
         : own.includes(dst) ? 'A device checked this computer for open ports'
         : 'A device checked another one for open ports',

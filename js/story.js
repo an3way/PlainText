@@ -89,6 +89,7 @@ function basisOf(items) {
 function startOf({ items, name, kind }, me) {
   const first = items[0];
   const asks = first.source.protocol === 'TCP' && first.source.syn && !first.source.ack;
+  if (items.every(({ source }) => source.arp)) return { text: `${name} told the network its address`, items };
   if (kind === 'router') return { text: `${me} asked a DNS server for site names`, items };
   if (asks) {
     // Connected means that the other side agreed, so a SYN alone is not enough.

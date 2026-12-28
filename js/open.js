@@ -29,7 +29,8 @@ function remarks({ warning, skipped, loopback }) {
   return lines.join('\n');
 }
 
-async function openFile(file, about = []) {
+// Says if the file is open now.
+async function openFile(file, about = [], isDemo = false) {
   reading?.stop(); // a newer file replaces one that is still being read
   const engine = reading = createEngine();
   showNote(`Reading ${file.name}…`);
@@ -38,12 +39,15 @@ async function openFile(file, about = []) {
     current?.stop();
     current = engine;
     showNote(remarks(summary));
-    showCapture(map, summary.duration ?? 0, { name: file.name, facts: [...about, ...facts(summary)] }, engine);
+    showCapture(map, summary.duration ?? 0, { name: file.name, facts: [...about, ...facts(summary)], isDemo }, engine);
+    return true;
   } catch (err) {
     engine.stop(); // the recording on the page stays open
     showNote(`${file.name}\n${err.message}`);
+    return false;
+  } finally {
+    if (reading === engine) reading = null;
   }
-  if (reading === engine) reading = null;
 }
 
 /* ---------- keys and comparison ---------- */
@@ -76,16 +80,17 @@ async function compareWith(file) {
 }
 
 // The demo is a real recording from our own virtual machines, read like any other file.
-async function openDemo() {
+export async function openDemo() {
   showNote('Loading the demo…');
   try {
     const response = await fetch(new URL('../samples/demo.pcap', import.meta.url));
     if (!response.ok) throw new Error(`Status ${response.status}`);
     const file = new File([await response.blob()], 'Demo recording');
-    openFile(file, ['Someone signs in to a coffee shop, then checks the shop’s computer (10.0.0.2) for open ports and looks up strange names. Recorded in two virtual machines with an invented password.']);
+    return await openFile(file, ['Someone signs in to a coffee shop, then checks the shop’s computer (10.0.0.2) for open ports and looks up strange names. Recorded in two virtual machines with an invented password.'], true);
   } catch (err) {
     console.error(err);
     showNote('The demo could not be loaded. Check your connection and try again.');
+    return false;
   }
 }
 

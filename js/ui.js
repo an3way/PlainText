@@ -1,6 +1,7 @@
 // Panels, timeline and packet list.
 import { buildReport } from './analyst/report.js';
 import { formatBytes } from './format.js';
+import { REPOSITORY } from './links.js';
 import { $, copyButton, el, formatTime, reducedMotion, saveFile, state } from './state.js';
 import { showSheet, startTables } from './tables.js';
 
@@ -9,8 +10,9 @@ export { reducedMotion, state };
 let passwordShown = false;
 let selectionChanged = () => {};
 export const onSelectionChange = fn => { selectionChanged = fn; };
-let dataChanged = () => {};
-export const onDataChange = fn => { dataChanged = fn; };
+const dataListeners = [];
+export const onDataChange = fn => { dataListeners.push(fn); };
+let startTour = () => {};
 
 /* ---------- findings panel ---------- */
 const backButton = () =>
@@ -23,10 +25,16 @@ const buttonList = entries => el('div', { className: 'list' }, ...entries.map(({
 const findingList = findings => buttonList(Object.entries(findings).map(([key, f]) =>
   ({ key, name: f.short, value: formatTime(f.at) })));
 
+// For people who want to be shown around, and for those who want to read the code.
+const firstSteps = () => el('p', { className: 'steps' },
+  el('button', { text: 'Take the tour', data: { tour: '' } }),
+  el('a', { href: REPOSITORY, target: '_blank', rel: 'noopener', text: 'Source code' }));
+
 const sampleOverview = ({ findings }) => [
   el('h2', { text: 'Four things to look at' }),
   el('p', { className: 'lead', text: 'Plaintext reads a recording of network traffic and shows what is risky in it. Your file stays in your browser. This example is invented.' }),
   findingList(findings),
+  firstSteps(),
 ];
 
 function fileOverview({ nodes, findings, file }) {
@@ -39,6 +47,7 @@ function fileOverview({ nodes, findings, file }) {
       className: 'about',
       text: 'We looked for readable passwords, pages without HTTPS, port scans, false ARP messages, unusual DNS lookups, regular contacts, large uploads and old encryption. Other problems are possible, so this does not prove that everything is safe.',
     }),
+    file.isDemo && firstSteps(),
     // Everything else waits here, so the first look is only about the findings.
     el('details', { className: 'more' }, el('summary', { text: 'Details and tools' }),
       ...file.facts.slice(1).map(text => el('p', { className: 'lead', text })),
@@ -48,7 +57,7 @@ function fileOverview({ nodes, findings, file }) {
       ].map(([tool, text]) => el('button', { text, data: { tool } }))),
       el('h3', { text: 'Devices' }),
       buttonList(devices.map(([key, node]) => ({ key, name: node.name, value: formatBytes(node.bytes) })))),
-  ];
+  ].filter(Boolean);
 }
 
 const overview = () => state.data.file ? fileOverview(state.data) : sampleOverview(state.data);
@@ -287,7 +296,7 @@ export function showCapture(map, duration, file, engine) {
   $('find').value = '';
   showSheet(false);
   drawAll();
-  dataChanged();
+  for (const listener of dataListeners) listener();
 }
 
 /* ---------- start ---------- */
@@ -299,12 +308,14 @@ function useTool(tool) {
   else showSheet(true, { view: tool });
 }
 
-export function startUi() {
+export function startUi(tour) {
+  startTour = tour;
   startTables(openPacket);
   $('panel').onclick = e => {
     const button = e.target.closest('button');
     if (!button) return;
-    if (button.id === 'reveal') {
+    if (button.dataset.tour !== undefined) startTour(button);
+    else if (button.id === 'reveal') {
       passwordShown = !passwordShown;
       drawPanel();
       $('reveal').focus();

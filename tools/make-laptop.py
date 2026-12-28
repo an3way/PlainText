@@ -1,37 +1,8 @@
-# Builds the laptop for the map. Units and size are the same as on the map. Run: python3 laptop.py laptop.glb
-import bpy, bmesh, math, sys
-bpy.ops.wm.read_factory_settings(use_empty=True)
-C=bpy.context.scene.collection
-def lin(h):
-    c=[int(h[i:i+2],16)/255 for i in(1,3,5)]
-    return [x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in c]+[1]
-def mat(n,col,rough,metal=0,coat=0):
-    m=bpy.data.materials.new(n); m.use_nodes=True; b=next(x for x in m.node_tree.nodes if x.type=='BSDF_PRINCIPLED')
-    b.inputs['Base Color'].default_value=lin(col); b.inputs['Roughness'].default_value=rough; b.inputs['Metallic'].default_value=metal; b.inputs['Coat Weight'].default_value=coat; b.inputs['Coat Roughness'].default_value=.05
-    return m
+# Builds the laptop for the map. Units and size are the same as on the map.
+# Run: python3 tools/make-laptop.py models/laptop.glb
+import sys
+from shapes import *
 alu=mat('aluminium','#c9ced9',.30,.92); edge=mat('edge','#eef1f7',.16,1); well=mat('well','#0c0e14',.55); key=mat('key','#181b24',.46); pad=mat('trackpad','#b9bfcc',.22,.85); glass=mat('glass','#05060a',.07,0,1); hole=mat('hole','#040508',.7); rubber=mat('rubber','#15171d',.8); scr=mat('screen','#ffffff',.5)
-def outline(w,d,r,n):
-    p=[]
-    for cx,cy,a0 in((w/2-r,d/2-r,0),(-w/2+r,d/2-r,90),(-w/2+r,-d/2+r,180),(w/2-r,-d/2+r,270)):
-        for i in range(n+1):
-            a=math.radians(a0+90*i/n); p.append((cx+r*math.cos(a),cy+r*math.sin(a)))
-    return p
-def plate(w,d,h,r,m,at=(0,0,0),bev=0,seg=2,n=8,name='p',bottom=True):
-    """Rounded plate, z from 0 to h, with a soft edge."""
-    bm=bmesh.new(); vs=[bm.verts.new((x,y,0)) for x,y in outline(w,d,r,n)]; f=bm.faces.new(vs)
-    ex=bmesh.ops.extrude_face_region(bm,geom=[f]); up=[v for v in ex['geom'] if isinstance(v,bmesh.types.BMVert)]; bmesh.ops.translate(bm,vec=(0,0,h),verts=up)
-    bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
-    if bev:
-        rim=[e for e in bm.edges if abs(e.verts[0].co.z-e.verts[1].co.z)<1e-6 and (bottom or e.verts[0].co.z>h/2)]
-        bmesh.ops.bevel(bm,geom=rim,offset=bev,segments=seg,profile=.6,affect='EDGES',clamp_overlap=True)
-    me=bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth=True
-    me.set_sharp_from_angle(angle=.62); me.materials.append(m)
-    o=bpy.data.objects.new(name,me); C.objects.link(o); o.location=at; return o
-def cut(o,cutter,m):
-    cutter.data.materials.clear(); cutter.data.materials.append(m); o.data.materials.append(m)
-    b=o.modifiers.new('b','BOOLEAN'); b.object=cutter; b.operation='DIFFERENCE'; b.solver='EXACT'; b.material_mode='TRANSFER'
-    dg=bpy.context.evaluated_depsgraph_get(); me=bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data=me; bpy.data.objects.remove(cutter)
 W,D,T=2.62,1.82,.092
 base=plate(W,D,T,.135,alu,bev=.026,seg=4,n=12,name='base')
 KW,KD=2.24,.86; ky=.30
@@ -83,14 +54,7 @@ for p in me.polygons:p.use_smooth=len(p.vertices)==4
 ho=bpy.data.objects.new('hinge',me); C.objects.link(ho); ho.rotation_euler[1]=math.pi/2; ho.location=(0,hy,T+.004)
 lid.rotation_euler[0]=math.radians(180-69-90+0)*0+math.radians(71)   # screen leans back a little
 bpy.context.view_layer.update()
-# join by material so the browser draws few objects
-groups={}
-for o in [o for o in C.objects if o.type=='MESH']:
-    mw=o.matrix_world.copy(); o.parent=None; o.data=o.data.copy(); o.data.transform(mw); o.matrix_world.identity()
-ms=[o for o in C.objects if o.type=='MESH']
-big=[o for o in ms if o.name!='screen']
-with bpy.context.temp_override(active_object=big[0],object=big[0],selected_objects=big,selected_editable_objects=big): bpy.ops.object.join()
+mw=so.matrix_world.copy(); so.parent=None; so.data.transform(mw); so.matrix_world.identity()
+join('laptop',before=('screen',))
 bpy.data.objects.remove(lid)
-o=big[0]; o.name='laptop'; wn=o.modifiers.new('wn','WEIGHTED_NORMAL'); wn.keep_sharp=True; wn.weight=100; wn.mode='FACE_AREA'; t=o.modifiers.new('t','TRIANGULATE'); t.keep_custom_normals=True if hasattr(t,'keep_custom_normals') else None
-print('triangles',sum(len(p.vertices)-2 for p in o.data.polygons),'materials',len(o.data.materials))
-bpy.ops.export_scene.gltf(filepath=sys.argv[1],export_format='GLB',export_apply=True,export_yup=True,export_texcoords=True,export_animations=False)
+export(sys.argv[1])

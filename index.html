@@ -7,6 +7,7 @@
 <title>Plaintext traffic map</title>
 <meta name="description" content="See a network capture as a 3D map, with security problems explained in plain words.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <link rel="stylesheet" href="css/style.css">
 <script type="module" src="js/main.js"></script>
@@ -52,6 +53,7 @@
     <p id="note-text"></p>
     <button id="note-close">Close</button>
   </div>
+  <section id="tour" role="dialog" aria-labelledby="tour-title" hidden></section>
   <p id="drop" class="glass">Drop a .pcap or .pcapng file to open it</p>
 
   <section id="time" class="glass" aria-label="Timeline">

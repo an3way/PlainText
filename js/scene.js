@@ -14,6 +14,8 @@ const CHIP_TIME = 2.2;   // seconds a readable text needs, slower than a packet
 const MIN_GAP = 0.1;     // seconds between two packets on the same line and in the same direction
 const MAX_PACKETS = 300; // packets visible at the same time
 
+const LABEL_HEIGHTS = { laptop: 2.62, server: 1.85, router: 1.85 }; // the others depend on their model
+
 const FEW_PLACES = 4;    // up to this many, the camera comes closer
 
 const linear = color => new THREE.Color(color).convertSRGBToLinear();
@@ -45,48 +47,6 @@ function glowing(nodeKey, { color, ...options }) {
 }
 
 /* ---------- shapes ---------- */
-// A box with rounded corners and soft edges.
-function slab(width, depth, height, radius, material) {
-  const bevel = Math.min(0.035, height / 3);
-  const x = width / 2 - bevel;
-  const y = depth / 2 - bevel;
-  const r = radius;
-  const shape = new THREE.Shape();
-  shape.moveTo(-x + r, -y);
-  shape.lineTo(x - r, -y);
-  shape.quadraticCurveTo(x, -y, x, -y + r);
-  shape.lineTo(x, y - r);
-  shape.quadraticCurveTo(x, y, x - r, y);
-  shape.lineTo(-x + r, y);
-  shape.quadraticCurveTo(-x, y, -x, y - r);
-  shape.lineTo(-x, -y + r);
-  shape.quadraticCurveTo(-x, -y, -x + r, -y);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: height - 2 * bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 10,
-  });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, bevel, 0);
-  return new THREE.Mesh(geometry, material);
-}
-
-const ball = (radius, material) => new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 12), material);
-
-function padlock(key, closed, color) {
-  const group = new THREE.Group();
-  const body = solid(key, { color, metalness: 0.35, roughness: 0.18, clearcoat: 1 });
-  group.add(place(slab(0.46, 0.2, 0.36, 0.07, body), 0, -0.2, 0));
-  const shackle = new THREE.Mesh(
-    new THREE.TorusGeometry(0.15, 0.038, 12, 28, Math.PI),
-    solid(key, { color: 0xe8edf8, metalness: 1, roughness: 0.12 }));
-  if (closed) place(shackle, 0, 0.17, 0);
-  else {
-    place(shackle, 0.15, 0.24, 0);
-    shackle.rotation.z = -0.5;
-  }
-  group.add(shackle);
-  return group;
-}
-
 // The picture on the laptop screen: a gradient with a pulse line.
 function screenTexture() {
   const canvas = document.createElement('canvas');
@@ -116,31 +76,52 @@ function screenTexture() {
 }
 
 /* ---------- devices ---------- */
-// The laptop is a model from Blender, see tools/make-laptop.py.
-let laptopModel = null;
+// All devices are models from Blender, see tools/make-laptop.py and tools/make-devices.py.
+const models = {};
+const shared = new Set(); // shapes that belong to the models
 export async function loadModels() {
-  const { scene } = await new GLTFLoader().loadAsync('models/laptop.glb');
-  laptopModel = scene;
+  const loader = new GLTFLoader();
+  const files = await Promise.all(['laptop', 'devices'].map(name => loader.loadAsync(`models/${name}.glb`)));
+  for (const { scene } of files) scene.traverse(part => { if (part.isMesh) shared.add(part.geometry); });
+  models.laptop = files[0].scene;
+  for (const model of files[1].scene.children) models[model.name] = model;
 }
 
-function addLaptop(group, key) {
-  const laptop = laptopModel.clone();
-  const own = new Map(); // the materials are copied, because they fade together with the device
-  laptop.traverse(part => {
+// A copy of a model with its own materials, because they fade together with the device.
+// "tint" and "light" get their colour here, it depends on the findings.
+function copyOf(name, key, { tint, light } = {}) {
+  const model = models[name].clone();
+  model.position.set(0, 0, 0);
+  const own = new Map();
+  const ownMaterial = material => {
+    if (material.name === 'screen') return glowing(key, { map: screenTexture() });
+    if (material.name === 'light' && light) return light;
+    const copy = register(material.clone(), key);
+    copy.transparent = true;
+    if (material.name === 'tint' && tint !== undefined) copy.color = linear(tint);
+    if (copy.metalness < 0.5) copy.envMapIntensity = 0.45; // black parts stay black
+    return copy;
+  };
+  model.traverse(part => {
     if (!part.isMesh) return;
-    const { material } = part;
-    if (!own.has(material)) {
-      if (material.name === 'screen') own.set(material, glowing(key, { map: screenTexture() }));
-      else {
-        const copy = material.clone();
-        copy.transparent = true;
-        if (copy.metalness < 0.5) copy.envMapIntensity = 0.45; // black parts stay black
-        own.set(material, register(copy, key));
-      }
-    }
-    part.material = own.get(material);
+    if (!own.has(part.material)) own.set(part.material, ownMaterial(part.material));
+    part.material = own.get(part.material);
   });
-  group.add(place(contactShadow(key, 3.3, 2.5), 0, 0.097, 0.1), place(laptop, 0, 0.115, 0.12));
+  return model;
+}
+
+const FLOOR = 0.09; // height of the glass bases
+
+// Shadow sizes fit the outlines of the models.
+const SHADOWS = { laptop: [3.3, 2.5], server: [1.85, 1.6], router: [2.2, 1.6], box: [1.6, 1.45] };
+
+function addDevice(group, name, key, colors, { x = 0, z = 0, scale = 1 } = {}) {
+  const [shadowWidth, shadowDepth] = SHADOWS[name];
+  const model = copyOf(name, key, colors);
+  model.scale.setScalar(scale);
+  group.add(
+    place(contactShadow(key, shadowWidth * scale, shadowDepth * scale), x, FLOOR + 0.007, z),
+    place(model, x, FLOOR + (name === 'laptop' ? 0.025 : 0), z));
 }
 
 // A soft shadow where a device touches its base. Without it the device seems to float.
@@ -157,47 +138,6 @@ function contactShadow(key, shadowWidth, shadowDepth) {
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(shadowWidth, shadowDepth), glowing(key, { map: new THREE.CanvasTexture(canvas), depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   return shadow;
-}
-
-function addServer(group, key, metal, light) {
-  const slot = () => solid(key, { color: 0x0c0f18, roughness: 0.4 });
-  for (let i = 0; i < 3; i++) {
-    const y = i * 0.45;
-    group.add(place(slab(1.25, 0.95, 0.38, 0.09, metal), 0, 0.12 + y, 0));
-    for (let j = 0; j < 3; j++) group.add(place(ball(0.032, light), -0.45 + j * 0.13, 0.31 + y, 0.476));
-    group.add(place(slab(0.42, 0.02, 0.05, 0.008, slot()), 0.3, 0.285 + y, 0.472));
-  }
-}
-
-function addRouter(group, metal, light) {
-  group.add(place(slab(1.6, 0.95, 0.26, 0.14, metal), 0, 0.12, 0.1));
-  for (const x of [-0.55, 0.55]) {
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.25, 20), metal);
-    antenna.rotation.z = -x * 0.25;
-    group.add(place(antenna, x * 1.1, 0.9, -0.25));
-  }
-  for (let j = 0; j < 4; j++) group.add(place(ball(0.034, light), -0.27 + j * 0.18, 0.25, 0.577));
-}
-
-function addCrystal(group, key, node) {
-  const crystal = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.62, 0),
-    solid(key, { color: node.bad ? 0xc22742 : 0x3f66c2, metalness: 0.55, roughness: 0.1, clearcoat: 1, flatShading: true }));
-  group.add(place(crystal, 0, 0.95, 0));
-  return crystal;
-}
-
-// One box for a program, three small ones for a group.
-function addBoxes(group, count, metal, light) {
-  const size = count === 1 ? 1 : 0.6;
-  for (let i = 0; i < count; i++) {
-    const angle = i / count * 2 * Math.PI;
-    const distance = count === 1 ? 0 : 0.55;
-    const x = Math.cos(angle) * distance;
-    const z = Math.sin(angle) * distance;
-    group.add(place(slab(size, size, size * 0.8, 0.1, metal), x, 0.12, z));
-    group.add(place(ball(0.04, light), x, 0.12 + size * 0.4, z + size / 2));
-  }
 }
 
 const baseRadius = key => key === 'you' ? 2.1 : 1.25;
@@ -285,7 +225,6 @@ export function startScene() {
   let curves;
   let detours; // from the device in the middle to the real target
   let locks;
-  let crystals;
   let flying; // the packets that are drawn, sorted by time
   let grids = []; // port scans
   let cards; // readable data on its way
@@ -294,7 +233,8 @@ export function startScene() {
   function clearWorld() {
     if (!world) return;
     scene.remove(world);
-    world.traverse(object => object.geometry?.dispose());
+    // The shapes of the models stay, the next file uses them again.
+    world.traverse(object => { if (!shared.has(object.geometry)) object.geometry?.dispose(); });
     for (const material of materials) {
       material.map?.dispose();
       material.dispose();
@@ -322,7 +262,6 @@ export function startScene() {
     curves = {};
     detours = {};
     locks = [];
-    crystals = [];
     const { nodes } = state.data;
     flying = choosePackets(state.data);
     extent = Math.max(...Object.values(nodes).map(n => Math.hypot(...n.pos)));
@@ -356,22 +295,20 @@ export function startScene() {
   function addNode(key, node) {
     const [x, z] = node.pos;
     const tone = node.bad ? RED : BLUE;
-    const metal = solid(key, {
-      color: node.bad ? 0x6a3a48 : 0x46546f, metalness: 0.75, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.05,
-    });
     const light = glowing(key, { color: tone });
 
     const group = new THREE.Group();
     group.position.set(x, 0, z);
     addBase(group, key, node, light);
-    if (node.kind === 'laptop') addLaptop(group, key);
+    const colors = { tint: node.bad ? 0x8a5562 : 0x65759a, light };
+    if (node.kind === 'laptop') addDevice(group, 'laptop', key, colors, { z: 0.12 });
     // A device that answers like a website is drawn as a server.
-    const isServer = node.kind === 'server' || (node.kind === 'device' && node.lock);
-    if (isServer) addServer(group, key, metal, light);
-    if (node.kind === 'router') addRouter(group, metal, light);
-    if (!isServer && (node.kind === 'odd' || node.kind === 'device')) crystals.push(addCrystal(group, key, node));
-    if (node.kind === 'program') addBoxes(group, 1, metal, light);
-    if (node.kind === 'group' || node.kind === 'nearby') addBoxes(group, 3, metal, light);
+    else if (node.kind === 'server' || (node.kind === 'device' && node.lock)) addDevice(group, 'server', key, colors);
+    else if (node.kind === 'router') addDevice(group, 'router', key, colors);
+    else if (node.kind === 'program') addDevice(group, 'box', key, colors);
+    else if (node.kind === 'group' || node.kind === 'nearby') {
+      for (const [x, z] of [[0, -0.55], [-0.5, 0.35], [0.5, 0.35]]) addDevice(group, 'box', key, colors, { x, z, scale: 0.6 });
+    } else addDevice(group, 'box', key, { ...colors, tint: 0x1c202b }); // nobody knows what it is
     group.traverse(object => { object.userData.node = key; }); // so a click knows what it hit
     world.add(group);
     groups.push(group);
@@ -380,7 +317,7 @@ export function startScene() {
     const curve = curves[key] = lineBetween('you', key);
     world.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.019, 8), glowing(key, { color: tone, opacity: 0.8 })));
     if (node.lock) {
-      const lock = padlock(key, node.lock === 'closed', tone);
+      const lock = copyOf(`lock-${node.lock === 'closed' ? 'closed' : 'open'}`, key, { tint: tone });
       lock.position.copy(curve.getPoint(0.5));
       lock.position.y += 0.34;
       world.add(lock);
@@ -407,14 +344,15 @@ export function startScene() {
     const progress = (state.time - p.time) / flight;
     const eased = progress * progress * (3 - 2 * progress);
     curves[p.from === 'you' ? p.to : p.from].getPoint(p.from === 'you' ? eased : 1 - eased, chipPoint);
-    placeAbove(chip, chipPoint, -52); // high enough to leave the padlock visible
+    placeAbove(chip, chipPoint, narrow ? -70 : -52); // high enough to leave the padlock visible
   }
 
   function placeAbove(element, point, offset) {
     point.project(camera);
     const margin = element.offsetWidth / 2 + 8;
     const x = Math.max(margin, Math.min(width - margin, (point.x + 1) / 2 * width));
-    const y = (1 - point.y) / 2 * height + offset;
+    const lowest = height - (offset < 0 ? 0 : element.offsetHeight + 6); // stays inside the map
+    const y = Math.min(lowest, (1 - point.y) / 2 * height + offset);
     element.style.transform = `translate(${x}px,${y}px) translate(-50%,${offset < 0 ? -100 : 0}%)`;
   }
 
@@ -522,7 +460,7 @@ export function startScene() {
     const middle = middleOf(places);
     const targetY = 0.9;
     // The free space in pixels: without the panel, the header, the timeline and the names above the devices.
-    const [freeWidth, freeHeight] = narrow ? [width - 28, height - 150] : [width - 430, height - 300];
+    const [freeWidth, freeHeight] = narrow ? [width - 28, height - 150] : [width - 430 - (isTouring() ? TOUR_WIDTH : 0), height - 300];
     const tan = Math.tan(camera.fov / 2 * Math.PI / 180) / height;
     const distance = distanceToFit(places, middle, {
       height: 2.3, targetY, polar: controls.getPolarAngle(),
@@ -561,16 +499,20 @@ export function startScene() {
     }
   }
 
+  // While the tour is open, its card takes the right side.
+  const TOUR_WIDTH = 422;
+  const isTouring = () => !narrow && $('app').classList.contains('touring');
+  let shift = [0, 0]; // moves the picture, so the panel and the tour do not cover the map
+  const wantedShift = () => narrow ? [0, hasFew() ? -36 : -14] : [isTouring() ? TOUR_WIDTH / 2 - 175 : -175, 38];
+
   function resize() {
     width = stage.clientWidth;
     height = stage.clientHeight;
     narrow = innerWidth <= 820;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // Shift the picture so the panel does not cover the map.
-    if (narrow) camera.setViewOffset(width, height, 0, hasFew() ? -36 : -14, width, height);
-    else camera.setViewOffset(width, height, -175, 38, width, height);
-    camera.updateProjectionMatrix();
+    shift = wantedShift();
+    camera.setViewOffset(width, height, ...shift, width, height);
     const { target, distance } = wantedView();
     const offset = camera.position.clone().sub(controls.target).setLength(distance);
     controls.target.copy(target);
@@ -603,7 +545,7 @@ export function startScene() {
   function drawLabels() {
     for (const label of labels) {
       const node = state.data.nodes[label.dataset.node];
-      labelPoint.set(node.pos[0], node.kind === 'laptop' ? 2.62 : 1.95, node.pos[1]).project(camera);
+      labelPoint.set(node.pos[0], LABEL_HEIGHTS[node.kind] ?? (node.lock ? 1.85 : 1.25), node.pos[1]).project(camera);
       const margin = label.offsetWidth / 2 + 4;
       const x = Math.max(margin, Math.min(width - margin, (labelPoint.x + 1) / 2 * width));
       const y = (1 - labelPoint.y) / 2 * height;
@@ -629,6 +571,12 @@ export function startScene() {
       if (camera.position.distanceTo(goal.position) < 0.02) goal = null;
     }
     controls.update();
+    const wanted = wantedShift();
+    if (Math.abs(wanted[0] - shift[0]) > 0.5) {
+      const step = reducedMotion ? 1 : 1 - Math.exp(-dt * 4.5);
+      shift = shift.map((value, i) => value + (wanted[i] - value) * step);
+      camera.setViewOffset(width, height, ...shift, width, height);
+    }
 
     for (const material of materials) {
       const difference = material.userData.target - material.opacity;
@@ -639,7 +587,6 @@ export function startScene() {
     drawChip(selectedNode);
     drawGrids(selectedNode);
     for (const lock of locks) lock.quaternion.copy(camera.quaternion);
-    if (!reducedMotion) for (const crystal of crystals) crystal.rotation.y += dt * 0.5;
 
     renderer.render(scene, camera);
     drawLabels();

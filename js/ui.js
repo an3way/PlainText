@@ -204,13 +204,6 @@ export function startUi() {
     if (row) openPacket(packets[row.dataset.index]);
   };
 
-  let noteTimer;
-  $('open').onclick = () => {
-    $('note').hidden = false;
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { $('note').hidden = true; }, 6000);
-  };
-
   addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (!$('sheet').hidden) showSheet(false);

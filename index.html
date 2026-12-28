@@ -47,7 +47,12 @@
     </div>
   </section>
 
-  <p id="note" class="glass" role="status" hidden>This sketch only plays sample traffic. In the real version your .pcap file is read here in the browser and never uploaded.</p>
+  <input id="file" type="file" accept=".pcap,.pcapng,.cap" hidden>
+  <div id="note" class="glass" role="status" hidden>
+    <p id="note-text"></p>
+    <button id="note-close">Close</button>
+  </div>
+  <p id="drop" class="glass">Drop a .pcap or .pcapng file to open it</p>
 
   <section id="time" class="glass" aria-label="Timeline">
     <button id="play" aria-label="Pause">

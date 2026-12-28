@@ -93,7 +93,8 @@ function describe(p) {
     return ['TCP', `Data, ${p.size} bytes`];
   }
   if (p.protocol === 'UDP' && c) {
-    return c.server.port === 443 ? ['QUIC', 'Encrypted data'] : ['UDP', `Data, ${p.size} bytes`];
+    if (c.quic || c.server.port === 443) return ['QUIC', c.quic && c.serverName ? `Encrypted data, ${c.serverName}` : 'Encrypted data'];
+    return ['UDP', `Data, ${p.size} bytes`];
   }
   if (p.protocol === 'ARP') return ['ARP', 'Looks for a device in the local network'];
   if (p.protocol.startsWith('ICMP')) return [p.protocol, 'Network check or error message'];
@@ -101,7 +102,7 @@ function describe(p) {
 }
 
 /* ---------- devices ---------- */
-function aboutNode({ kind, tls, http, names }) {
+function aboutNode({ kind, tls, http, names, nameFrom, mayHide }) {
   if (kind === 'router') return 'Answers DNS lookups in your network, so it is probably the router. DNS is the phone book that turns a site name into an address.';
   if (kind === 'program') return 'A program on this computer. The port number shows which program the traffic is for.';
   if (kind === 'nearby') return 'Messages to every device in the local network, for example to find a printer or a TV.';
@@ -111,6 +112,8 @@ function aboutNode({ kind, tls, http, names }) {
   else if (tls) parts.push('Uses encryption. An observer sees the name and how much data moved, but not the content.');
   else parts.push('We could not tell whether this traffic was encrypted.');
   if (names.has('DNS')) parts.push('The name comes from a DNS answer. Several sites can share one address, so it may be a different one.');
+  if (nameFrom === 'certificate') parts.push('The name comes from the certificate of the server. One certificate can be used for several sites.');
+  if (mayHide) parts.push('The browser sent a field for encrypted names (ECH), so the real name may be hidden. Browsers often send this field empty, too.');
   return parts.join(' ');
 }
 
@@ -148,7 +151,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     if (siteName) {
       const { address } = p.connection.server;
       if (!siteNames.has(address)) siteNames.set(address, new Map());
-      if (siteName !== address) siteNames.get(address).set(siteName, p.connection.serverName ? 'TLS' : 'HTTP');
+      if (siteName !== address) siteNames.get(address).set(siteName, p.connection.serverName ? p.connection.nameFrom : 'HTTP');
     }
     if (p.connection && p.connection.dnsName === undefined) {
       p.connection.dnsName = names.get(p.connection.server.address);
@@ -208,7 +211,9 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
     const direct = seen !== address && seen;
     const looked = (toServer && c.dnsName) || names.get(address);
     const name = direct || looked || address;
-    const place = placeFor(`name ${name}`, name, 'server');
+    const nameFrom = direct ? (c.serverName ? c.nameFrom : 'HTTP') : looked ? 'DNS' : null;
+    const place = placeFor(`name ${name}`, name, 'server', { nameFrom });
+    if (c?.hello?.mayHideName) place.mayHide = true;
     if (!direct && looked) place.names.add('DNS');
     return place;
   }

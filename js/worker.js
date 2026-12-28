@@ -2,6 +2,7 @@
 import { readCapture, summarize } from './parse/capture.js';
 import { readMakers } from './makers.js';
 import { analyze } from './parse/connections.js';
+import { openHandshakes } from './parse/deep.js';
 import { CaptureError } from './parse/error.js';
 import { findProblems } from './detect/index.js';
 import { buildMap } from './map.js';
@@ -26,6 +27,7 @@ onmessage = async ({ data: file }) => {
     const capture = readCapture(await file.arrayBuffer());
     if (capture.packets.length === 0) throw new CaptureError('There are no packets in this file.');
     const traffic = analyze(capture.packets);
+    await openHandshakes(traffic.connections);
     traffic.makers = await loadMakers();
     postMessage({
       summary: { ...summarize(capture), connections: traffic.connections.length, loopback: traffic.loopback, skipped: traffic.skipped },

@@ -4,6 +4,7 @@
 const HANDSHAKE = 22;
 const CLIENT_HELLO = 1;
 const SERVER_NAME = 0;
+const ENCRYPTED_HELLO = 0xfe0d;
 const MAX_SEGMENTS = 32;
 
 const u16 = (data, offset) => data[offset] << 8 | data[offset + 1];
@@ -34,10 +35,12 @@ export function readClientHello(data) {
     if (parts[0] !== CLIENT_HELLO) return NO_NAME;
     if (size >= 4) needed = 4 + (parts[1] << 16 | parts[2] << 8 | parts[3]);
   }
-  return { done: true, serverName: findServerName(Uint8Array.from(parts.slice(0, needed))) };
+  return { done: true, serverName: readHello(Uint8Array.from(parts.slice(0, needed))).serverName };
 }
 
-function findServerName(hello) {
+// Reads a ClientHello without the record around it. QUIC sends it like this too.
+export function readHello(hello) {
+  const found = { serverName: null, mayHideName: false, random: hello.subarray(6, 38), versions: [] };
   let offset = 4 + 2 + 32;                       // message header, version, random
   offset += 1 + hello[offset];                   // session id
   offset += 2 + u16(hello, offset);              // list of ciphers
@@ -48,15 +51,17 @@ function findServerName(hello) {
     const type = u16(hello, offset);
     const length = u16(hello, offset + 2);
     offset += 4;
-    if (offset + length > hello.length) return null;
+    if (offset + length > hello.length) break;
+    // Encrypted ClientHello. Browsers also send an empty one, so the name is not hidden for sure.
+    if (type === ENCRYPTED_HELLO) found.mayHideName = true;
     if (type === SERVER_NAME && length >= 5) {
       const nameLength = u16(hello, offset + 3);
-      if (5 + nameLength > length) return null;
-      return cleanHost(String.fromCharCode(...hello.subarray(offset + 5, offset + 5 + Math.min(nameLength, 254))));
+      if (5 + nameLength > length) break;
+      found.serverName = cleanHost(String.fromCharCode(...hello.subarray(offset + 5, offset + 5 + Math.min(nameLength, 254))));
     }
     offset += length;
   }
-  return null;
+  return found;
 }
 
 // A ClientHello is often bigger than one packet. This collects the pieces in the right order.

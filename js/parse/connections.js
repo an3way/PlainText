@@ -34,8 +34,10 @@ export function groupConnections(packets) {
         serverName: null, // site name from the TLS ClientHello
         host: null, // site name from an HTTP request
         readHello: null,
+        nameFrom: null, // where serverName comes from: TLS, QUIC or certificate
         packets: 0,
         bytes: 0,
+        list: [], // its packets
       };
       // Without a SYN, guess: servers normally have the low port number.
       const answersFirst = p.protocol === 'TCP' && p.syn && p.ack;
@@ -49,9 +51,11 @@ export function groupConnections(packets) {
     p.size = p.payload.length;
     c.packets++;
     c.bytes += p.length;
+    c.list.push(p);
+    p.fromClient = p.src === c.client.address && p.srcPort === c.client.port;
 
     if (p.protocol === 'TCP') {
-      const fromClient = p.src === c.client.address && p.srcPort === c.client.port;
+      const { fromClient } = p;
       if (asksToOpen) c.synSeq = p.seq;
       else if (p.syn && p.ack && c.synSeq !== null) c.synAck = true;
       else if (p.ack && !p.rst && fromClient && c.synAck) c.opened = true;
@@ -75,6 +79,7 @@ function lookInside(c, p, fromClient) {
     const { done, serverName } = c.readHello(p.seq, p.payload);
     if (done) {
       c.serverName = serverName;
+      c.nameFrom = serverName && 'TLS';
       c.readHello = null;
     }
   }

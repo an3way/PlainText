@@ -302,8 +302,8 @@ function openPacket(p) {
 }
 
 /* ---------- labels over the map ---------- */
-const labelDetails = n => n.kind !== 'device' && n.kind !== 'router' ? [] : [
-  n.maker, n.ip !== n.name && n.ip?.split(', ')[0], n.nameFrom && `Name from ${n.nameFrom}`,
+const labelDetails = n => !['device', 'router', 'server'].includes(n.kind) ? [] : [
+  n.maker, n.nameFrom && n.ip !== n.name && n.ip?.split(', ')[0], n.nameFrom && `Name from ${n.nameFrom}`,
 ].filter(Boolean);
 
 function drawLabels() {

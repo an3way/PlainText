@@ -9,6 +9,26 @@ export function latin1(data) {
   return text;
 }
 
+// The same for bytes: the first piece without holes, as { data, packetAt }.
+export function joinBytes(packets, max = MAX_STREAM) {
+  const segments = packets.filter(p => p.payload.length > 0);
+  if (!segments.length) return { data: new Uint8Array(0), packetAt: () => null };
+  const first = segments.reduce((min, p) => ((p.seq - min) | 0) < 0 ? p.seq : min, segments[0].seq);
+  const sorted = segments.map(packet => ({ packet, start: (packet.seq - first) | 0 })).sort((a, b) => a.start - b.start);
+  const parts = [];
+  let end = 0;
+  for (const { packet, start } of sorted) {
+    if (start > end || end >= max) break;
+    const data = packet.payload.subarray(end - start);
+    if (data.length === 0) continue;
+    parts.push({ offset: end, packet, data });
+    end += data.length;
+  }
+  const data = new Uint8Array(end);
+  for (const part of parts) data.set(part.data, part.offset);
+  return { data, packetAt: offset => parts.findLast(part => part.offset <= offset)?.packet ?? null };
+}
+
 // Takes the packets of one direction. Returns pieces without holes: { text, packetAt }.
 export function joinStream(packets) {
   const segments = packets.filter(p => p.payload.length > 0);

@@ -132,3 +132,20 @@ What the tests and real recordings changed:
 **Known limits:** a site can answer "wrong password" without an error code, so "signed in" is never more than likely. The invented sample on the start page has no story, because there are no real packets behind it. The limits for size and time are first values and need more recordings.
 
 All 70 tests pass, and the view was tried in a real browser, on a wide screen and at phone size.
+
+## Stage 8: Exact names (in progress)
+
+### Part 1: Who made the network card
+
+- The public list of the IEEE is shortened by a script and stored in the project. It is loaded only when a file is opened.
+- Random MAC addresses are named as such. Phones often use them.
+- Sites on the internet get no maker. Their packets carry the MAC address of the router, so the name would be wrong.
+- **Compared with Wireshark:** 58,631 of its 59,111 entries have the same maker, 6 differ, and 474 are left out on purpose. The comparison showed that a fourth, older list of the IEEE was missing, and that some names still had codes such as `&amp;` in them.
+
+### Part 2: What devices call themselves
+
+- Names come from DHCP, mDNS, LLMNR, NetBIOS and UPnP, in this order. The map says where a name comes from.
+- One network card is one device, with all its IPv4 and IPv6 addresses. Two devices with the same name stay two.
+- Invisible characters are removed from names, because they could hide or turn around a part of the text.
+- **Checked so far:** 90 tests, including damaged messages, and invented messages that tshark reads in the same way. My own recordings contain no DHCP.
+- **Still open:** a recording in the lab with real DHCP. The script for it is `demo/names.sh`, and it has not been run yet.

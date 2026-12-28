@@ -40,8 +40,9 @@ function collectPlaces(rows, sources) {
     if (!node || node === 'you') return;
     const out = row.from === 'you';
     const name = out ? row.toName : row.fromName; // inside a group the packet still knows its name
-    if (!places.has(name)) places.set(name, { name, node, items: [], bytes: 0 });
-    const place = places.get(name);
+    const key = `${node} ${name}`; // two devices can have the same name
+    if (!places.has(key)) places.set(key, { name, node, items: [], bytes: 0 });
+    const place = places.get(key);
     place.items.push({ row, source: sources[index], index, out });
     place.bytes += sources[index].length;
   });
@@ -68,7 +69,7 @@ function nameLevel(place, lookups) {
   const { items, name } = place;
   const isShown = ({ source: { connection: c, src, dst } }) =>
     name === src || name === dst || (c && (c.serverName === name || c.host === name));
-  if (place.kind || place.isProgram || items.some(isShown)) return 'Sure';
+  if (place.kind || place.isProgram || place.isSelfNamed || items.some(isShown)) return 'Sure';
   const { row, source, out } = items[0];
   const times = lookups.get(out ? source.dst : source.src) ?? [];
   return bySigns(1 + times.some(time => row.time >= time && row.time - time <= LOOKUP_WINDOW));
@@ -263,7 +264,7 @@ function join(events, max, me) {
 
 /* ---------- everything together ---------- */
 // map comes from buildMap. sources are the decoded packets in the same order as map.packets.
-export function buildStory({ nodes, packets }, sources, problems, { loopback }) {
+export function buildStory({ nodes, packets }, sources, problems, { loopback, selfNamed }) {
   const me = loopback ? 'A program on this computer' : 'This computer';
   const lookups = collectLookups(packets, sources);
   const places = [...collectPlaces(packets, sources).values()];
@@ -272,6 +273,7 @@ export function buildStory({ nodes, packets }, sources, problems, { loopback }) 
     const { kind } = nodes[place.node];
     place.kind = kind === 'router' || kind === 'nearby' ? kind : null;
     place.isProgram = kind === 'program' || loopback;
+    place.isSelfNamed = selfNamed.has(place.name); // the device tells this name in its own packets
     place.level = nameLevel(place, lookups);
     for (const item of place.items) {
       find.item.set(item.source, item);

@@ -21,6 +21,12 @@ For practice, and because I enjoy digging through network traffic: taking it apa
 
 Every finding shows its proof and says how sure it is. Passwords stay hidden until you press "Show".
 
+## Names
+
+- **Sites:** the name from the HTTP request or from the start of the encrypted connection, otherwise from DNS.
+- **Devices in the local network:** the name they give themselves in DHCP, mDNS, LLMNR, NetBIOS or a UPnP description. The most reliable source wins, and the map says which one it was. A device can also give a false name.
+- **Network cards:** the maker, from the start of the MAC address. Phones often use random addresses, and then the maker is unknown.
+
 ## The story
 
 The panel can also tell the recording as a story: up to 12 short events in order of time, such as "This computer signed in to mugglow.test without encryption". A click moves the map and the timeline to that moment, and every event links to its packets.
@@ -64,7 +70,7 @@ Then open http://localhost:8000. The tests need Node.js: `node --test`.
 
 ## The demo recording
 
-It was made in two virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`), and the other signs in, scans it and sends random DNS lookups (`demo/record.sh`). The password is invented.
+It was made in two virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`), and the other signs in, scans it and sends random DNS lookups (`demo/record.sh`). The password is invented. `demo/names.sh` is a second script for the lab: it joins the network like a new device and announces invented names.
 
 ## What it cannot do
 
@@ -88,3 +94,5 @@ Only record and scan networks and devices that are your own.
 ## Licenses
 
 Three.js uses the MIT License, and the Geist fonts use the SIL Open Font License. Their texts are in `vendor/`.
+
+The list of network card makers comes from the public listing of the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/). It is shortened by `tools/update-makers.mjs`, and the date is in `vendor/ieee/makers.txt`.

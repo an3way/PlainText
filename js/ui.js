@@ -109,6 +109,9 @@ function findingDetails(f) {
   for (const [title, text] of [['What happened', f.what], ['Why it matters', f.why], ['What to do', f.fix], ['How sure we are', f.sure]]) {
     parts.push(el('h3', { text: title }), el('p', { text }));
   }
+  // A click on the map opens the finding first, so this is the way to the device.
+  const node = state.data.nodes[f.node];
+  if (node) parts.push(el('button', { className: 'reveal', text: `About ${node.name}`, data: { go: f.node } }));
   return parts;
 }
 
@@ -116,11 +119,25 @@ function nodeDetails(key) {
   const { nodes, packets } = state.data;
   const node = nodes[key];
   const count = packets.filter(p => p.from === key || p.to === key).length;
+  // A device tells its name itself, so it is a claim and not a proof.
+  const name = node.deviceName ?? node.name;
+  const facts = [
+    node.deviceName && `Calls itself ${name}`,
+    node.nameFrom && `Name from ${node.nameFrom}`,
+    node.model && `Says about itself: ${node.model} (${node.modelFrom})`,
+    node.sites?.length && `Sites on this device: ${node.sites.join(', ')}`,
+  ].filter(Boolean);
   return [
     backButton(),
     el('h2', { text: node.name }),
     el('p', { className: 'lead', text: `${node.ip}, ${count.toLocaleString('en')} packets` }),
+    ...facts.map(text => el('p', { className: 'lead', text })),
     el('p', { className: 'about', text: node.about }),
+    ...node.maker ? [
+      el('h3', { text: 'Network card' }),
+      el('p', { text: node.maker }),
+      el('p', { className: 'lead', text: `MAC address ${node.mac}. Its start shows who made the network card, not who owns the device.` }),
+    ] : [],
   ];
 }
 
@@ -285,9 +302,16 @@ function openPacket(p) {
 }
 
 /* ---------- labels over the map ---------- */
+const labelDetails = n => n.kind !== 'device' && n.kind !== 'router' ? [] : [
+  n.maker, n.ip !== n.name && n.ip?.split(', ')[0], n.nameFrom && `Name from ${n.nameFrom}`,
+].filter(Boolean);
+
 function drawLabels() {
   $('labels').replaceChildren(...Object.entries(state.data.nodes).map(([key, n]) =>
-    el('button', { text: n.name, title: n.name, className: n.bad ? 'bad' : '', data: { node: key } })));
+    el('button', { title: n.name, className: n.bad ? 'bad' : '', data: { node: key } },
+      el('b', { text: n.name }), ...labelDetails(n).map(text => el('small', { text })))));
+  // With a few devices there is room for the details, otherwise only the selected one shows them.
+  $('labels').classList.toggle('few', Object.keys(state.data.nodes).length <= 4);
 }
 
 export function showMapError() {
@@ -346,7 +370,10 @@ export function startUi() {
       showSheet(true, state.data.story[index].packets);
     } else select(button.dataset.go);
   };
-  $('labels').onclick = e => { if (e.target.dataset.node) selectNode(e.target.dataset.node); };
+  $('labels').onclick = e => {
+    const label = e.target.closest('button');
+    if (label) selectNode(label.dataset.node);
+  };
   $('marks').onclick = e => { if (e.target.dataset.key) select(e.target.dataset.key); };
   $('play').onclick = () => setPlaying(!state.playing);
   $('seek').oninput = e => { state.time = Number(e.target.value); drawTime(); };

@@ -405,7 +405,7 @@ export function startScene() {
     const middle = middleOf(places);
     const targetY = 0.9;
     // The free space in pixels: without the panel, the header, the timeline and the names above the devices.
-    const [freeWidth, freeHeight] = narrow ? [width - 28, height - 110] : [width - 430, height - 260];
+    const [freeWidth, freeHeight] = narrow ? [width - 28, height - 150] : [width - 430, height - 300];
     const tan = Math.tan(camera.fov / 2 * Math.PI / 180) / height;
     const distance = distanceToFit(places, middle, {
       height: 2.3, targetY, polar: controls.getPolarAngle(),

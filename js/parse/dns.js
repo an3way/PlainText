@@ -38,10 +38,21 @@ function readName(data, offset) {
   return null;
 }
 
+// A text record holds several texts, each with its length in front.
+function readTexts(data) {
+  const texts = [];
+  for (let offset = 0; offset < data.length; offset += 1 + data[offset]) {
+    texts.push(decoder.decode(data.subarray(offset + 1, offset + 1 + data[offset])));
+  }
+  return texts;
+}
+
 function readValue(data, type, offset, length) {
   if (type === 1 && length === 4) return data.subarray(offset, offset + 4).join('.');
   if (type === 28 && length === 16) return ipv6Address(data, offset);
   if (type === 2 || type === 5 || type === 12) return readName(data, offset)?.name ?? null;
+  if (type === 33 && length > 6) return readName(data, offset + 6)?.name ?? null; // after priority, weight and port
+  if (type === 16) return readTexts(data.subarray(offset, offset + length));
   return null;
 }
 

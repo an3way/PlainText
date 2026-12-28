@@ -6,3 +6,8 @@
 
 # Private project notes
 CLAUDE.md
+STAGES.md
+
+# Key files can open encrypted traffic
+*.keylog
+*keys*.log

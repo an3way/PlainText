@@ -1,4 +1,6 @@
 // Turns decoded packets into what the page shows: devices, flying packets and short texts.
+import { describeMac } from './makers.js';
+import { collectDeviceNames } from './names.js';
 import { isGroupAddress, isPrivate } from './parse/connections.js';
 import { buildStory } from './story.js';
 
@@ -17,12 +19,38 @@ function networkOf(address) {
 
 // Remembers which name was looked up for which address.
 function rememberNames(names, dns) {
-  if (!dns.response) return;
+  if (!dns.response || dns.kind !== 'DNS') return; // names of devices nearby are read in names.js
   for (const record of [...dns.answers, ...dns.additional]) {
     if ((record.type !== 'A' && record.type !== 'AAAA') || !record.value) continue;
     // Keep the name that was asked for, not the internal names of the hosting company.
-    names.set(record.value, dns.kind === 'DNS' && dns.questions.length ? dns.questions[0].name : record.name);
+    names.set(record.value, dns.questions.length ? dns.questions[0].name : record.name);
   }
+}
+
+/* ---------- network cards ---------- */
+// Finds the MAC address of each local device. Packets from the internet carry the MAC address
+// of the router, because it is only valid until the next device.
+function collectMacs(packets, isLocal) {
+  const macs = new Map(); // address → its MAC addresses
+  const routers = new Set(); // MAC addresses that pass on packets of others
+  const note = (address, mac) => {
+    if (!address || !mac || isGroupAddress(address)) return;
+    if (!isLocal(address)) routers.add(mac);
+    else macs.set(address, (macs.get(address) ?? new Set()).add(mac));
+  };
+  for (const p of packets) {
+    note(p.src, p.srcMac);
+    note(p.dst, p.dstMac);
+  }
+  const macOf = (addresses, isRouter = false) => {
+    const found = new Set(addresses.flatMap(address => [...macs.get(address) ?? []]));
+    const [mac] = found;
+    // Several addresses, or one that belongs to the router, would make it a guess.
+    return found.size === 1 && (isRouter || !routers.has(mac)) ? mac : null;
+  };
+  // A device often has several addresses, for example IPv4 and IPv6.
+  const addressesOf = mac => [...macs].filter(([, cards]) => cards.size === 1 && cards.has(mac)).map(([address]) => address);
+  return { macOf, addressesOf };
 }
 
 /* ---------- short texts ---------- */
@@ -43,8 +71,16 @@ function httpText({ method, path, status }) {
   return `${method} ${page}${query === undefined ? '' : '?…'}`;
 }
 
+const DHCP_TEXTS = {
+  discover: 'Joins the network and asks for an address', request: 'Asks for an address in the network',
+  offer: 'Offers an address', ack: 'Hands out an address',
+};
+
 function describe(p) {
   const c = p.connection;
+  if (p.dhcp) return ['DHCP', DHCP_TEXTS[p.dhcp.type] ?? 'Message about an address in the network'];
+  if (p.netbios) return ['NetBIOS', 'Tells its name to devices nearby'];
+  if (p.ssdp) return ['SSDP', p.ssdp.announces ? 'Announces itself to devices nearby' : 'Looks for devices nearby'];
   if (p.dns) return [p.dns.kind, dnsText(p.dns)];
   if (p.protocol === 'TCP' && c) {
     if (p.http) return ['HTTP', httpText(p.http)];
@@ -91,21 +127,28 @@ function positions(count) {
 const COLORS = { password: '#ff5a6a', portscan: '#ff8f6b', dns: '#ffc46b', nohttps: '#c99aff' };
 
 /* ---------- everything together ---------- */
-export function buildMap({ packets, own, loopback }, problems = []) {
+export function buildMap({ packets, own, loopback, makers = null }, problems = []) {
   const ownSet = new Set(own);
   const ownNetworks = new Set(own.map(networkOf).filter(Boolean));
   const isLocal = address => isPrivate(address) || ownNetworks.has(networkOf(address));
 
+  const { macOf, addressesOf } = collectMacs(packets, isLocal);
+  const deviceNames = collectDeviceNames(packets);
+  const cardOf = (addresses, isRouter = false) => {
+    const mac = macOf([...addresses], isRouter);
+    return { mac, maker: describeMac(mac, makers) };
+  };
+
   // First pass: learn names and who answers DNS, because they are needed for earlier packets too.
   const names = new Map();
   const resolvers = new Set();
-  const deviceNames = new Map(); // local address → names seen in connections to it
+  const siteNames = new Map(); // address → names seen in connections to it, and where
   for (const p of packets) {
     const siteName = p.connection && (p.connection.serverName || p.connection.host);
     if (siteName) {
       const { address } = p.connection.server;
-      if (!deviceNames.has(address)) deviceNames.set(address, new Set());
-      if (siteName !== address) deviceNames.get(address).add(siteName);
+      if (!siteNames.has(address)) siteNames.set(address, new Map());
+      if (siteName !== address) siteNames.get(address).set(siteName, p.connection.serverName ? 'TLS' : 'HTTP');
     }
     if (p.connection && p.connection.dnsName === undefined) {
       p.connection.dnsName = names.get(p.connection.server.address);
@@ -115,19 +158,36 @@ export function buildMap({ packets, own, loopback }, problems = []) {
     if (p.dns.kind === 'DNS' && p.dns.response) resolvers.add(p.src);
   }
 
-  // At home one address is one device, so its only name fits all of its traffic.
-  // On the internet many sites can share an address, there it would be a guess.
-  function onlyName(address) {
-    const found = isLocal(address) ? deviceNames.get(address) : null;
-    return found?.size === 1 ? [...found][0] : null;
-  }
-
   const places = new Map();
-  function placeFor(id, name, kind) {
+  function placeFor(id, name, kind, more = {}) {
     if (!places.has(id)) {
-      places.set(id, { name, kind, addresses: new Set(), names: new Set(), packets: 0, bytes: 0, tls: false, http: false });
+      places.set(id, { name, kind, ...more, addresses: new Set(), names: new Set(), packets: 0, bytes: 0, tls: false, http: false });
     }
     return places.get(id);
+  }
+
+  // At home one network card is one device, so its name fits all of its traffic.
+  // On the internet many sites can share an address, there it would be a guess.
+  const devices = new Map(); // address → its place
+  function deviceAt(address) {
+    if (!devices.has(address)) {
+      const mac = macOf([address]);
+      const addresses = mac ? addressesOf(mac) : [address];
+      const about = deviceNames(addresses, mac);
+      const sources = new Map(addresses.flatMap(a => [...siteNames.get(a) ?? []]));
+      const sites = [...sources.keys()];
+      let { name, nameFrom } = about;
+      if (!name && sites.length === 1) [name, nameFrom] = [sites[0], sources.get(sites[0])];
+      const looked = addresses.map(a => names.get(a)).find(Boolean);
+      if (!name && looked) [name, nameFrom] = [looked, 'DNS'];
+      name ??= addresses.find(a => !a.includes(':')) ?? address;
+      const place = placeFor(`device ${mac ?? address}`, name, 'device', {
+        nameFrom, model: about.model, modelFrom: about.modelFrom, sites: sites.filter(site => site !== name),
+      });
+      if (nameFrom === 'DNS') place.names.add('DNS');
+      devices.set(address, place);
+    }
+    return devices.get(address);
   }
 
   function findPlace(p, address) {
@@ -137,13 +197,18 @@ export function buildMap({ packets, own, loopback }, problems = []) {
       if (!c) return null;
       return placeFor(`port ${c.protocol} ${c.server.port}`, `Port ${c.server.port} (${c.protocol})`, 'program');
     }
-    if (resolvers.has(address) && isLocal(address)) return placeFor('router', 'Router', 'router');
+    if (resolvers.has(address) && isLocal(address)) {
+      if (places.has('router')) return places.get('router');
+      const { name: deviceName, ...about } = deviceNames([address], macOf([address], true));
+      return placeFor('router', 'Router', 'router', { deviceName, ...about });
+    }
+    if (isLocal(address)) return deviceAt(address);
     const toServer = c && c.server.address === address;
     const seen = toServer && (c.serverName || c.host);
-    const direct = (seen !== address && seen) || onlyName(address);
+    const direct = seen !== address && seen;
     const looked = (toServer && c.dnsName) || names.get(address);
     const name = direct || looked || address;
-    const place = placeFor(`name ${name}`, name, isLocal(address) ? 'device' : 'server');
+    const place = placeFor(`name ${name}`, name, 'server');
     if (!direct && looked) place.names.add('DNS');
     return place;
   }
@@ -186,9 +251,11 @@ export function buildMap({ packets, own, loopback }, problems = []) {
   const shown = ranked.slice(0, shownCount);
   const rest = ranked.slice(shownCount);
 
+  const ownAbout = loopback ? {} : deviceNames(own, macOf(own));
   const nodes = {
     you: {
-      name: 'This computer', ip: own.join(', ') || 'unknown address', pos: [0, 0], kind: 'laptop',
+      name: 'This computer', ip: own.join(', ') || 'unknown address', pos: [0, 0], kind: 'laptop', ...cardOf(own),
+      deviceName: ownAbout.name, nameFrom: ownAbout.nameFrom, model: ownAbout.model, modelFrom: ownAbout.modelFrom,
       about: loopback ? 'Programs on this computer talked to each other here. Nothing in this recording left the computer.'
         : 'Probably the computer that made this recording. We guess it from the traffic.',
     },
@@ -199,9 +266,11 @@ export function buildMap({ packets, own, loopback }, problems = []) {
     keys.set(place, 'n' + i);
     nodes['n' + i] = {
       name: place.name,
-      ip: shorten([...place.addresses], 3) || 'inside this computer',
+      deviceName: place.deviceName ?? null, nameFrom: place.nameFrom ?? null, model: place.model ?? null, modelFrom: place.modelFrom ?? null, sites: place.sites ?? [],
+      ip: shorten([...place.addresses].sort((a, b) => a.includes(':') - b.includes(':')), 3) || 'inside this computer',
       pos: spots[i], kind: place.kind, bytes: place.bytes, bad: place.bad, about: aboutNode(place),
       lock: place.http ? 'open' : place.tls ? 'closed' : null,
+      ...cardOf(place.kind === 'device' || place.kind === 'router' ? place.addresses : [], place.kind === 'router'),
     };
   });
   if (rest.length) {
@@ -237,7 +306,8 @@ export function buildMap({ packets, own, loopback }, problems = []) {
   });
   // The story needs the decoded packets. They can hold passwords, so they are not returned to the page.
   const sources = rows.map(row => row.packet);
-  const story = buildStory({ nodes, packets: result }, sources, problems, { loopback });
+  const selfNamed = new Set([...places.values()].filter(place => place.nameFrom && place.nameFrom !== 'DNS').map(place => place.name));
+  const story = buildStory({ nodes, packets: result }, sources, problems, { loopback, selfNamed });
   return { nodes, packets: result, findings, story };
 }
 

@@ -4,6 +4,9 @@ import { readIp } from './ip.js';
 import { readTcp } from './tcp.js';
 import { readUdp } from './udp.js';
 import { readDns } from './dns.js';
+import { readDhcp } from './dhcp.js';
+import { readNetbios } from './netbios.js';
+import { readSsdp } from './ssdp.js';
 
 const NAMES = { 1: 'ICMP', 2: 'IGMP', 6: 'TCP', 17: 'UDP', 58: 'ICMPv6' };
 
@@ -23,6 +26,9 @@ function findDns(packet, payload) {
   const dns = readDns(message);
   return dns && { kind, ...dns };
 }
+
+// Messages in which devices tell something about themselves, by port.
+const ABOUT_DEVICES = { 67: ['dhcp', readDhcp], 68: ['dhcp', readDhcp], 137: ['netbios', readNetbios], 1900: ['ssdp', readSsdp] };
 
 // Damaged or unknown layers are left out, the layers around them stay.
 export function decodePacket({ seconds, nanos, linkType, originalLength, data }) {
@@ -47,5 +53,7 @@ export function decodePacket({ seconds, nanos, linkType, originalLength, data })
   if (!transport) return packet;
   Object.assign(packet, transport);
   packet.dns = findDns(packet, transport.payload);
+  const about = packet.protocol === 'UDP' && (ABOUT_DEVICES[packet.dstPort] ?? ABOUT_DEVICES[packet.srcPort]);
+  if (about) packet[about[0]] = about[1](transport.payload);
   return packet;
 }

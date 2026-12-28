@@ -21,6 +21,10 @@ h1,h2,h3,p{margin:0}
 #stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #stage canvas:active{cursor:grabbing}
 #labels{pointer-events:none;overflow:hidden}
+#labels b{font-weight:inherit}
+#labels small{display:none;font-size:12px;font-weight:400;color:var(--soft)}
+#labels .on small,#labels button:hover small,#labels button:focus-visible small,#labels.few small{display:block}
+#labels .on small{color:inherit;opacity:.75}
 #labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:5px 12px;border-radius:16px;font-size:14px;line-height:1.35;font-weight:500;white-space:nowrap;background:rgba(12,14,21,.82);border:1px solid var(--line);transition:opacity .25s;will-change:transform}
 #labels button{max-width:210px;overflow:hidden;text-overflow:ellipsis}
 #labels button.bad{border-color:var(--red)}

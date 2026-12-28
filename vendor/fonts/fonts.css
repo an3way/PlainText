@@ -1,0 +1,26 @@
+/* Geist and Geist Mono, SIL Open Font License 1.1.
+   Files from the npm packages @fontsource-variable/geist and geist-mono, 6.0.1. */
+@font-face {
+  font-family: Geist;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(geist-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122;
+}
+
+/* Arrows, used in "← All findings" and "Your laptop → Router" */
+@font-face {
+  font-family: Geist;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(geist-extra-wght-normal.woff2) format('woff2');
+  unicode-range: U+2190, U+2192;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(geist-mono-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2122;
+}

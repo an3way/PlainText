@@ -1,0 +1,5 @@
+# Captures can contain private traffic. Only the demo files in samples/ are published.
+*.pcap
+*.pcapng
+!samples/*.pcap
+!samples/*.pcapng

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Only files from this site may load or be contacted, so a capture has nowhere to leak to. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Plaintext traffic map</title>
+<meta name="description" content="See a network capture as a 3D map, with security problems explained in plain words.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <div id="glow"></div>
+    <div id="stage"></div>
+    <div id="labels"></div>
+  </div>
+
+  <header>
+    <h1>Plaintext <small>Design sketch with sample traffic</small></h1>
+    <button class="glass pill" id="all" aria-expanded="false">Show every packet</button>
+    <button class="glass pill" id="open">Open a capture</button>
+  </header>
+
+  <section id="panel" class="glass" aria-live="polite"></section>
+
+  <section id="sheet" class="glass" hidden>
+    <div>
+      <input id="find" type="search" placeholder="Filter by site, protocol or text" aria-label="Filter packets">
+      <span id="count"></span>
+    </div>
+    <div id="rows">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-time">Time</th>
+            <th class="col-route">Route</th>
+            <th class="col-type">Type</th>
+            <th>What anyone could see</th>
+          </tr>
+        </thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <p id="note" class="glass" role="status" hidden>This sketch only plays sample traffic. In the real version your .pcap file is read here in the browser and never uploaded.</p>
+
+  <section id="time" class="glass" aria-label="Timeline">
+    <button id="play" aria-label="Pause">
+      <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>
+      <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M7 4.5v15a1 1 0 0 0 1.5.8l12-7.500a1 1 0 0 0 0-1.600l-12-7.500A1 1 0 0 0 7 4.500z"/></svg>
+    </button>
+    <div id="track">
+      <div id="bars"></div>
+      <input id="seek" type="range" min="0" max="60" step="0.1" value="0" aria-label="Capture time in seconds">
+      <div id="head"></div>
+      <div id="marks"></div>
+    </div>
+    <span id="clock"></span>
+  </section>
+</div>
+</body>
+</html>

@@ -95,6 +95,14 @@ The script made a recording of 21 seconds with 253 packets: one sign-in, one sca
 - A new test makes sure that the demo always shows the four findings. All 55 tests pass.
 - The button was tried in a real browser, on a wide screen and at phone size.
 
+### One computer shown as two
+
+On the map of the demo, `mugglow.test` and `10.0.0.2` stood apart, although they are the same computer. The name is only visible when the browser asks for a page. The scan and the DNS lookups contain just the address.
+
+- In the local network, an address with exactly one known name is now one place on the map.
+- Internet addresses are not merged, because one address can hold many sites and the name would be a guess.
+- Tests cover both cases, and the demo test checks that only one other computer is shown. All 57 tests pass.
+
 ### Smaller problems
 
 - The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.

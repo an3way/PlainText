@@ -98,13 +98,27 @@ export function buildMap({ packets, own, loopback }, problems = []) {
   // First pass: learn names and who answers DNS, because they are needed for earlier packets too.
   const names = new Map();
   const resolvers = new Set();
+  const deviceNames = new Map(); // local address → names seen in connections to it
   for (const p of packets) {
+    const siteName = p.connection && (p.connection.serverName || p.connection.host);
+    if (siteName) {
+      const { address } = p.connection.server;
+      if (!deviceNames.has(address)) deviceNames.set(address, new Set());
+      if (siteName !== address) deviceNames.get(address).add(siteName);
+    }
     if (p.connection && p.connection.dnsName === undefined) {
       p.connection.dnsName = names.get(p.connection.server.address);
     }
     if (!p.dns) continue;
     rememberNames(names, p.dns);
     if (p.dns.kind === 'DNS' && p.dns.response) resolvers.add(p.src);
+  }
+
+  // At home one address is one device, so its only name fits all of its traffic.
+  // On the internet many sites can share an address, there it would be a guess.
+  function onlyName(address) {
+    const found = isLocal(address) ? deviceNames.get(address) : null;
+    return found?.size === 1 ? [...found][0] : null;
   }
 
   const places = new Map();
@@ -124,7 +138,8 @@ export function buildMap({ packets, own, loopback }, problems = []) {
     }
     if (resolvers.has(address) && isLocal(address)) return placeFor('router', 'Router', 'router');
     const toServer = c && c.server.address === address;
-    const direct = toServer && (c.serverName || c.host);
+    const seen = toServer && (c.serverName || c.host);
+    const direct = (seen !== address && seen) || onlyName(address);
     const looked = (toServer && c.dnsName) || names.get(address);
     const name = direct || looked || address;
     const place = placeFor(`name ${name}`, name, isLocal(address) ? 'device' : 'server');

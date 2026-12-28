@@ -88,6 +88,24 @@ test('HTTP is marked as readable, and the text hides what follows "?"', () => {
   assert.ok(!JSON.stringify(map).includes('secret'));
 });
 
+const visit = (address, host, port) => packet(ME, address, port, 80, bytes(`GET / HTTP/1.1\r\nHost: ${host}\r\n\r\n`));
+
+test('a local device with one name is one place, also where only its address is visible', () => {
+  const map = build([
+    packet(ME, '192.168.1.5', 5000, 22), visit('192.168.1.5', 'shop.test', 5001), visit('192.168.1.5', '192.168.1.5', 5002),
+  ]);
+  assert.deepEqual(Object.values(map.nodes).map(n => n.name), ['This computer', 'shop.test']);
+  assert.equal(map.nodes.n0.ip, '192.168.1.5');
+  assert.deepEqual(map.packets.map(p => p.to), ['n0', 'n0', 'n0']);
+});
+
+test('an address is not merged with a name if that would be a guess', () => {
+  const internet = build([packet(ME, '192.0.2.5', 5000, 22), visit('192.0.2.5', 'shop.test', 5001)]);
+  assert.ok(nodeNamed(internet, '192.0.2.5')); // one internet address can hold many sites
+  const twoNames = build([packet(ME, '192.168.1.5', 5000, 22), visit('192.168.1.5', 'a.test', 5001), visit('192.168.1.5', 'b.test', 5002)]);
+  assert.ok(nodeNamed(twoNames, '192.168.1.5'));
+});
+
 test('many sites: the biggest are shown, the rest is one group', () => {
   const packets = Array.from({ length: 30 }, (_, i) => packet(ME, `192.0.2.${i + 1}`, 5000 + i, 443, Array(i * 10).fill(0)));
   const map = build(packets);

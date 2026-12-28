@@ -3,3 +3,6 @@
 *.pcapng
 !samples/*.pcap
 !samples/*.pcapng
+
+# Private project notes
+CLAUDE.md

@@ -1,7 +1,9 @@
 // Groups packets into connections and finds the computer that made the recording.
 import { CaptureError } from './error.js';
 import { isLoopback, isSupported, isWifi } from './ethernet.js';
+import { readHttp } from './http.js';
 import { decodePacket } from './packet.js';
+import { createHelloReader, isTls } from './tls.js';
 
 /* ---------- connections ---------- */
 export function groupConnections(packets) {
@@ -27,6 +29,11 @@ export function groupConnections(packets) {
         synAck: false,
         opened: false, // SYN, SYN-ACK and ACK were all seen
         refused: false,
+        tls: false,
+        http: false,
+        serverName: null, // site name from the TLS ClientHello
+        host: null, // site name from an HTTP request
+        readHello: null,
         packets: 0,
         bytes: 0,
       };
@@ -38,6 +45,8 @@ export function groupConnections(packets) {
       connections.push(c);
       open.set(key, c);
     }
+    p.connection = c;
+    p.size = p.payload.length;
     c.packets++;
     c.bytes += p.length;
 
@@ -47,17 +56,40 @@ export function groupConnections(packets) {
       else if (p.syn && p.ack && c.synSeq !== null) c.synAck = true;
       else if (p.ack && !p.rst && fromClient && c.synAck) c.opened = true;
       if (p.rst && !fromClient && c.synSeq !== null && !c.synAck) c.refused = true;
+      if (p.size > 0) lookInside(c, p, fromClient);
     }
   }
   return connections;
 }
 
+// Finds out what the connection carries and the name of the site.
+function lookInside(c, p, fromClient) {
+  if (!c.tls && !c.readHello && isTls(p.payload)) {
+    c.tls = true;
+    if (fromClient) {
+      p.hello = p.payload[0] === 22;
+      c.readHello = createHelloReader(p.seq);
+    }
+  }
+  if (c.readHello && fromClient) {
+    const { done, serverName } = c.readHello(p.seq, p.payload);
+    if (done) {
+      c.serverName = serverName;
+      c.readHello = null;
+    }
+  }
+  if (c.tls) return;
+  p.http = readHttp(p.payload);
+  if (p.http) c.http = true;
+  if (p.http?.host) c.host ??= p.http.host;
+}
+
 /* ---------- own computer ---------- */
-const isGroupAddress = address =>
+export const isGroupAddress = address =>
   /^(22[4-9]|23\d)\./.test(address) || address.endsWith('.255') || address.startsWith('ff') ||
   address === '0.0.0.0' || address === '::';
 
-const isPrivate = address =>
+export const isPrivate = address =>
   /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address) || /^(fe[89ab]|f[cd])/.test(address) || address === '::1';
 
 const MAX_OWN_ADDRESSES = 16;

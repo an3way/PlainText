@@ -1,16 +1,14 @@
-// Invented traffic for the design sketch. Stage 4 replaces it with data from a real file.
-
-export const END = 60; // length of the capture in seconds
+// Invented traffic, shown until a real file is opened.
 
 // Devices on the map. pos is [x, z] on the floor of the scene.
-export const nodes = {
+const nodes = {
   you: { name: 'Your laptop', ip: '192.168.1.20', pos: [0, 0], kind: 'laptop', about: 'The computer that recorded this traffic. Every line on the map starts or ends here.' },
   router: { name: 'Router', ip: '192.168.1.1', pos: [-2.6, -4.6], kind: 'router', about: 'Answers DNS lookups. DNS is the phone book that turns a site name into an address.' },
-  mail: { name: 'mail.example', ip: '192.0.2.25', pos: [2.2, -5], kind: 'server', about: 'Uses HTTPS. An observer sees the site name and how much data moved, but not your messages.' },
-  cloud: { name: 'cloud.example', ip: '192.0.2.40', pos: [5.9, -2], kind: 'server', about: 'Uses HTTPS. File names and contents stay hidden.' },
-  video: { name: 'video.example', ip: '192.0.2.90', pos: [5.6, 2.6], kind: 'server', about: 'Uses HTTPS. The large, steady flow suggests streaming, even though the content is hidden.' },
-  shop: { name: 'shop.example', ip: '203.0.113.80', pos: [-6, -1.2], kind: 'server', bad: true },
-  news: { name: 'news.example', ip: '198.51.100.14', pos: [-4.6, 3.4], kind: 'server', bad: true },
+  mail: { name: 'mail.example', ip: '192.0.2.25', pos: [2.2, -5], kind: 'server', lock: 'closed', about: 'Uses HTTPS. An observer sees the site name and how much data moved, but not your messages.' },
+  cloud: { name: 'cloud.example', ip: '192.0.2.40', pos: [5.9, -2], kind: 'server', lock: 'closed', about: 'Uses HTTPS. File names and contents stay hidden.' },
+  video: { name: 'video.example', ip: '192.0.2.90', pos: [5.6, 2.6], kind: 'server', lock: 'closed', about: 'Uses HTTPS. The large, steady flow suggests streaming, even though the content is hidden.' },
+  shop: { name: 'shop.example', ip: '203.0.113.80', pos: [-6, -1.2], kind: 'server', bad: true, lock: 'open' },
+  news: { name: 'news.example', ip: '198.51.100.14', pos: [-4.6, 3.4], kind: 'server', bad: true, lock: 'open' },
   odd: { name: 'Unknown device', ip: '192.168.1.66', pos: [1.2, 5.2], kind: 'odd', bad: true },
 };
 
@@ -19,7 +17,7 @@ let seed = 7;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // Each packet: time in seconds, sender, receiver, protocol, readable text, finding it belongs to.
-export const packets = [];
+const packets = [];
 const add = (time, from, to, type, info, finding) => packets.push({ time, from, to, type, info, finding });
 
 // A question from the laptop and the answer 0.35 s later.
@@ -68,7 +66,7 @@ packets.sort((a, b) => a.time - b.time);
 
 const sentBy = (finding, from) => packets.filter(p => p.finding === finding && p.from === from);
 
-export const findings = {
+const findings = {
   pass: {
     node: 'shop', at: 23.4, color: '#ff5a6a',
     title: 'A password was sent in plain text', short: 'Password in plain text',
@@ -104,3 +102,5 @@ export const findings = {
     proof: sentBy('http', 'you').map(p => p.info).join('\n'),
   },
 };
+
+export const sample = { nodes, packets, findings, length: 60, speed: 1 };

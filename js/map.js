@@ -1,0 +1,206 @@
+// Turns decoded packets into what the page shows: devices, flying packets and short texts.
+import { isGroupAddress, isPrivate } from './parse/connections.js';
+
+const MAX_SITES = 10; // more would be hard to read, the rest goes into one group
+
+/* ---------- names ---------- */
+// The first half of an IPv6 address is the network. Two equal halves mean the same home network.
+function networkOf(address) {
+  if (!address.includes(':')) return null;
+  const [start, end] = address.split('::');
+  const left = start ? start.split(':') : [];
+  const right = end ? end.split(':') : [];
+  const missing = end === undefined ? 0 : Math.max(0, 8 - left.length - right.length);
+  return [...left, ...Array(missing).fill('0'), ...right].slice(0, 4).join(':');
+}
+
+// Remembers which name was looked up for which address.
+function rememberNames(names, dns) {
+  if (!dns.response) return;
+  for (const record of [...dns.answers, ...dns.additional]) {
+    if ((record.type !== 'A' && record.type !== 'AAAA') || !record.value) continue;
+    // Keep the name that was asked for, not the internal names of the hosting company.
+    names.set(record.value, dns.kind === 'DNS' && dns.questions.length ? dns.questions[0].name : record.name);
+  }
+}
+
+/* ---------- short texts ---------- */
+function dnsText({ response, failed, questions, answers }) {
+  if (!questions.length) return response ? 'Tells its name to devices nearby' : 'Name lookup';
+  const { name, type } = questions[0];
+  const isAddress = type === 'A' || type === 'AAAA';
+  if (!response) return isAddress ? `Where is ${name}?` : `Asks about ${name} (${type})`;
+  if (failed) return `No answer for ${name}`;
+  const found = answers.find(a => a.type === type && a.value);
+  return found && isAddress ? `${name} is at ${found.value}` : `Answer about ${name} (${type})`;
+}
+
+function httpText({ method, path, status }) {
+  if (status) return `Answer ${status}, readable`;
+  // The part after "?" can hold passwords, so it is not shown here.
+  const [page, query] = path.split('?');
+  return `${method} ${page}${query === undefined ? '' : '?…'}`;
+}
+
+function describe(p) {
+  const c = p.connection;
+  if (p.dns) return [p.dns.kind, dnsText(p.dns)];
+  if (p.protocol === 'TCP' && c) {
+    if (p.http) return ['HTTP', httpText(p.http)];
+    if (p.syn) return ['TCP', p.ack ? 'Agrees to connect' : `Asks to connect to port ${p.dstPort}`];
+    if (p.rst) return ['TCP', 'Refuses or breaks the connection'];
+    if (p.size === 0) return ['TCP', p.fin ? 'Ends the connection' : 'Confirms what has arrived'];
+    if (p.hello) return ['TLS', c.serverName ? `Hello to ${c.serverName}, then encryption starts` : 'Hello, then encryption starts'];
+    if (c.tls) return ['TLS', 'Encrypted data'];
+    if (c.http) return ['HTTP', `Readable data, ${p.size} bytes`];
+    return ['TCP', `Data, ${p.size} bytes`];
+  }
+  if (p.protocol === 'UDP' && c) {
+    return c.server.port === 443 ? ['QUIC', 'Encrypted data'] : ['UDP', `Data, ${p.size} bytes`];
+  }
+  if (p.protocol === 'ARP') return ['ARP', 'Looks for a device in the local network'];
+  if (p.protocol.startsWith('ICMP')) return [p.protocol, 'Network check or error message'];
+  return [p.protocol, 'Other traffic'];
+}
+
+/* ---------- devices ---------- */
+function aboutNode({ kind, tls, http, names }) {
+  if (kind === 'router') return 'Answers DNS lookups in your network, so it is probably the router. DNS is the phone book that turns a site name into an address.';
+  if (kind === 'program') return 'A program on this computer. The port number shows which program the traffic is for.';
+  if (kind === 'nearby') return 'Messages to every device in the local network, for example to find a printer or a TV.';
+  const parts = [];
+  if (kind === 'device') parts.push('A device in the same local network.');
+  if (http) parts.push('Some traffic had no encryption, so others on the network could read it.');
+  else if (tls) parts.push('Uses encryption. An observer sees the name and how much data moved, but not the content.');
+  else parts.push('We could not tell whether this traffic was encrypted.');
+  if (names.has('DNS')) parts.push('The name comes from a DNS answer. Several sites can share one address, so it may be a different one.');
+  return parts.join(' ');
+}
+
+// Places devices around the computer. With many of them every second one stands further out.
+function positions(count) {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = i / count * 2 * Math.PI - Math.PI * 0.75;
+    const [width, depth] = count <= 8 ? [6, 4.9] : i % 2 ? [7.8, 6.4] : [5.2, 4.3];
+    return [Math.cos(angle) * width, Math.sin(angle) * depth];
+  });
+}
+
+/* ---------- everything together ---------- */
+export function buildMap({ packets, own, loopback }) {
+  const ownSet = new Set(own);
+  const ownNetworks = new Set(own.map(networkOf).filter(Boolean));
+  const isLocal = address => isPrivate(address) || ownNetworks.has(networkOf(address));
+
+  // First pass: learn names and who answers DNS, because they are needed for earlier packets too.
+  const names = new Map();
+  const resolvers = new Set();
+  for (const p of packets) {
+    if (p.connection && p.connection.dnsName === undefined) {
+      p.connection.dnsName = names.get(p.connection.server.address);
+    }
+    if (!p.dns) continue;
+    rememberNames(names, p.dns);
+    if (p.dns.kind === 'DNS' && p.dns.response) resolvers.add(p.src);
+  }
+
+  const places = new Map();
+  function placeFor(id, name, kind) {
+    if (!places.has(id)) {
+      places.set(id, { name, kind, addresses: new Set(), names: new Set(), packets: 0, bytes: 0, tls: false, http: false });
+    }
+    return places.get(id);
+  }
+
+  function findPlace(p, address) {
+    const c = p.connection;
+    if (isGroupAddress(address)) return placeFor('nearby', 'Everyone nearby', 'nearby');
+    if (loopback) {
+      if (!c) return null;
+      return placeFor(`port ${c.protocol} ${c.server.port}`, `Port ${c.server.port} (${c.protocol})`, 'program');
+    }
+    if (resolvers.has(address) && isLocal(address)) return placeFor('router', 'Router', 'router');
+    const toServer = c && c.server.address === address;
+    const direct = toServer && (c.serverName || c.host);
+    const looked = (toServer && c.dnsName) || names.get(address);
+    const name = direct || looked || address;
+    const place = placeFor(`name ${name}`, name, isLocal(address) ? 'device' : 'server');
+    if (!direct && looked) place.names.add('DNS');
+    return place;
+  }
+
+  // Second pass: find the other side of every packet.
+  const start = packets.reduce((min, p) => p.seconds === null ? min : Math.min(min, p.seconds + p.nanos / 1e9), Infinity);
+  const rows = packets.map(p => {
+    const [type, info] = describe(p);
+    const time = p.seconds === null ? 0 : p.seconds + p.nanos / 1e9 - start;
+    let outgoing = ownSet.has(p.src);
+    let place = null;
+    if (p.src) {
+      if (loopback && p.connection && !isGroupAddress(p.dst)) {
+        const { client } = p.connection;
+        outgoing = p.src === client.address && p.srcPort === client.port;
+        place = findPlace(p, p.dst);
+      } else if (outgoing) place = findPlace(p, p.dst);
+      else if (ownSet.has(p.dst) || isGroupAddress(p.dst)) place = findPlace(p, p.src);
+    }
+    if (place) {
+      place.packets++;
+      place.bytes += p.length;
+      if (!loopback) place.addresses.add(outgoing ? p.dst : p.src);
+      if (type === 'TLS' || type === 'QUIC') place.tls = true;
+      if (type === 'HTTP') place.http = true;
+    }
+    return { time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
+  });
+
+  const ranked = [...places.values()].sort((a, b) =>
+    (b.kind === 'router') - (a.kind === 'router') || b.bytes - a.bytes);
+  // A group of one would not save any space.
+  const shownCount = ranked.length <= MAX_SITES + 1 ? ranked.length : MAX_SITES;
+  const shown = ranked.slice(0, shownCount);
+  const rest = ranked.slice(shownCount);
+
+  const nodes = {
+    you: {
+      name: 'This computer', ip: own.join(', ') || 'unknown address', pos: [0, 0], kind: 'laptop',
+      about: loopback ? 'Programs on this computer talked to each other here. Nothing in this recording left the computer.'
+        : 'Probably the computer that made this recording. We guess it from the traffic.',
+    },
+  };
+  const spots = positions(shown.length + (rest.length ? 1 : 0));
+  const keys = new Map(); // keys are our own, so a name from a packet can never clash with them
+  shown.forEach((place, i) => {
+    keys.set(place, 'n' + i);
+    nodes['n' + i] = {
+      name: place.name,
+      ip: shorten([...place.addresses], 3) || 'inside this computer',
+      pos: spots[i], kind: place.kind, bytes: place.bytes, about: aboutNode(place),
+      lock: place.http ? 'open' : place.tls ? 'closed' : null,
+    };
+  });
+  if (rest.length) {
+    for (const place of rest) keys.set(place, 'others');
+    nodes.others = {
+      name: `${rest.length} others`, ip: 'Several addresses', pos: spots.at(-1), kind: 'group',
+      bytes: rest.reduce((sum, place) => sum + place.bytes, 0),
+      about: `The connections with less traffic: ${shorten(rest.map(place => place.name), 12)}.`,
+    };
+  }
+
+  const label = (address, place) =>
+    ownSet.has(address) ? nodes.you.name : isGroupAddress(address) ? 'Everyone nearby' : place ? place.name : address;
+  const result = rows.map(({ time, type, info, place, outgoing, src, dst }) => {
+    const key = place ? keys.get(place) : null;
+    let fromName = label(src, place);
+    let toName = label(dst, place);
+    if (loopback && place) [fromName, toName] = outgoing ? [nodes.you.name, place.name] : [place.name, nodes.you.name];
+    return { time, type, info, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you' };
+  });
+  result.sort((a, b) => a.time - b.time);
+  return { nodes, packets: result, findings: {} };
+}
+
+function shorten(list, max) {
+  return list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
+}

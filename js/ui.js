@@ -1,5 +1,5 @@
 // Panels, timeline and packet list.
-import { END, nodes, packets, findings } from './sample.js';
+import { sample } from './sample.js';
 
 const $ = id => document.getElementById(id);
 
@@ -7,14 +7,18 @@ export const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').match
 
 // What the person is looking at. scene.js reads this on every frame.
 export const state = {
+  data: sample, // nodes, packets, findings, length in seconds, playback speed
   time: reducedMotion ? 23.8 : 0,
   playing: !reducedMotion,
   selected: null, // key of a finding or a node, null for the overview
+  packet: null, // the packet chosen in the list
 };
 
 let passwordShown = false;
 let selectionChanged = () => {};
 export const onSelectionChange = fn => { selectionChanged = fn; };
+let dataChanged = () => {};
+export const onDataChange = fn => { dataChanged = fn; };
 
 // Creates an element. Text goes through textContent, so packet data can never become HTML.
 function el(tag, { text, className, data, ...props } = {}, ...children) {
@@ -27,12 +31,24 @@ function el(tag, { text, className, data, ...props } = {}, ...children) {
   return node;
 }
 
-const formatTime = seconds => '0:' + String(Math.min(59, seconds | 0)).padStart(2, '0');
+function formatTime(seconds) {
+  const whole = Math.max(0, Math.floor(Math.min(seconds, state.data.length - 0.01)));
+  const two = n => String(n).padStart(2, '0');
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor(whole / 60) % 60;
+  return (hours ? `${hours}:${two(minutes)}` : minutes) + ':' + two(whole % 60);
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1000) return `${bytes} B`;
+  return bytes < 1e6 ? `${(bytes / 1000).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
 
 /* ---------- findings panel ---------- */
-const backButton = () => el('button', { className: 'back', text: '← All findings', data: { go: '' } });
+const backButton = () =>
+  el('button', { className: 'back', text: state.data.file ? '← Overview' : '← All findings', data: { go: '' } });
 
-function overview() {
+function sampleOverview({ packets, findings }) {
   const list = el('div', { id: 'list' });
   for (const [key, f] of Object.entries(findings)) {
     const button = el('button', { data: { go: key } }, el('i'), f.short, el('span', { text: formatTime(f.at) }));
@@ -45,6 +61,24 @@ function overview() {
     list,
   ];
 }
+
+function fileOverview({ nodes, file }) {
+  const list = el('div', { id: 'list' });
+  for (const [key, node] of Object.entries(nodes)) {
+    if (key === 'you') continue;
+    const button = el('button', { data: { go: key } }, el('i'), el('b', { text: node.name }), el('span', { text: formatBytes(node.bytes) }));
+    button.style.setProperty('--c', '#5c9bff');
+    list.append(button);
+  }
+  return [
+    el('h2', { text: 'What is in this recording' }),
+    ...file.facts.map(text => el('p', { className: 'lead', text })),
+    el('p', { className: 'lead', text: 'This version does not look for security problems in your file yet.' }),
+    list,
+  ];
+}
+
+const overview = () => state.data.file ? fileOverview(state.data) : sampleOverview(state.data);
 
 function findingDetails(f) {
   const parts = [backButton(), el('h2', { text: f.title })];
@@ -61,19 +95,21 @@ function findingDetails(f) {
 }
 
 function nodeDetails(key) {
+  const { nodes, packets } = state.data;
   const node = nodes[key];
   const count = packets.filter(p => p.from === key || p.to === key).length;
   return [
     backButton(),
     el('h2', { text: node.name }),
-    el('p', { className: 'lead', text: `${node.ip}, ${count} packets` }),
+    el('p', { className: 'lead', text: `${node.ip}, ${count.toLocaleString('en')} packets` }),
     el('p', { className: 'about', text: node.about }),
   ];
 }
 
 function drawPanel() {
   const key = state.selected;
-  const content = !key ? overview() : findings[key] ? findingDetails(findings[key]) : nodeDetails(key);
+  const finding = state.data.findings[key];
+  const content = !key ? overview() : finding ? findingDetails(finding) : nodeDetails(key);
   $('panel').replaceChildren(...content);
   $('panel').scrollTop = 0;
 }
@@ -82,7 +118,8 @@ function drawPanel() {
 export function select(key, seek = true) {
   state.selected = key || null;
   passwordShown = false;
-  const finding = findings[state.selected];
+  state.packet = null;
+  const finding = state.data.findings[state.selected];
   if (finding && seek) state.time = Math.max(0, finding.at - 0.4);
   drawPanel();
   selectionChanged();
@@ -90,40 +127,47 @@ export function select(key, seek = true) {
 }
 
 // The node on the map that belongs to a finding or node key.
-export const nodeOf = key => findings[key] ? findings[key].node : key;
+export const nodeOf = key => state.data.findings[key]?.node ?? key;
 
 // A click on a device opens its finding if it has one.
 export function selectNode(id) {
+  const { findings } = state.data;
   const key = Object.keys(findings).find(k => findings[k].node === id);
   select(key || id);
 }
 
 /* ---------- timeline ---------- */
+const BARS = 60;
+
 function drawBars() {
-  const seconds = Array.from({ length: END }, () => ({ count: 0, bad: false }));
+  const { packets, length, file } = state.data;
+  const parts = Array.from({ length: BARS }, () => ({ count: 0, bad: false }));
   for (const p of packets) {
-    const second = seconds[Math.min(END - 1, p.time | 0)];
-    second.count++;
-    if (p.finding) second.bad = true;
+    const part = parts[Math.min(BARS - 1, Math.floor(p.time / length * BARS))];
+    part.count++;
+    if (p.finding) part.bad = true;
   }
-  const highest = Math.max(...seconds.map(s => s.count));
-  $('bars').replaceChildren(...seconds.map(s => {
-    const bar = el('i', { className: s.bad ? 'bad' : '' });
-    bar.style.height = s.count / highest * 100 + '%';
+  const highest = Math.max(...parts.map(part => part.count));
+  $('bars').replaceChildren(...parts.map(part => {
+    const bar = el('i', { className: part.bad ? 'bad' : '' });
+    // In real traffic one download would make all other bars invisible, the root softens that.
+    const share = part.count / highest;
+    bar.style.height = (file ? Math.sqrt(share) : share) * 100 + '%';
     return bar;
   }));
 }
 
 function drawMarks() {
+  const { findings, length } = state.data;
   $('marks').replaceChildren(...Object.entries(findings).map(([key, f]) => {
     const mark = el('button', { text: f.short, data: { key }, ariaLabel: `${f.short} at ${formatTime(f.at)}` });
-    mark.style.left = f.at / END * 100 + '%';
+    mark.style.left = f.at / length * 100 + '%';
     return mark;
   }));
 }
 
 export function drawTime() {
-  $('head').style.left = state.time / END * 100 + '%';
+  $('head').style.left = state.time / state.data.length * 100 + '%';
   $('clock').textContent = formatTime(state.time);
   // Leave the slider alone while someone is moving it.
   if (document.activeElement !== $('seek') || state.playing) $('seek').value = state.time;
@@ -137,21 +181,37 @@ function setPlaying(on) {
 }
 
 /* ---------- packet list ---------- */
+// Tens of thousands of table rows would freeze the page, so they are added while scrolling.
+const ROWS_AT_ONCE = 300;
+let matches = [];
+let drawn = 0;
+
 function drawRows() {
+  const { nodes, packets } = state.data;
   const query = $('find').value.toLowerCase();
-  const rows = [];
+  matches = [];
   packets.forEach((p, index) => {
-    const from = nodes[p.from].name;
-    const to = nodes[p.to].name;
-    if (!(from + to + p.type + p.info).toLowerCase().includes(query)) return;
-    rows.push(el('tr', { className: p.finding ? 'bad' : '', data: { index } },
-      el('td', { text: p.time.toFixed(2) }),
-      el('td', { text: `${from} → ${to}` }),
-      el('td', { text: p.type }),
-      el('td', { text: p.info })));
+    // In a group such as "5 others" the packet still knows its real name.
+    const from = p.fromName ?? nodes[p.from].name;
+    const to = p.toName ?? nodes[p.to].name;
+    if ((from + to + p.type + p.info).toLowerCase().includes(query)) matches.push({ p, index, from, to });
   });
-  $('count').textContent = rows.length + ' packets';
-  $('body').replaceChildren(...rows);
+  drawn = 0;
+  $('count').textContent = matches.length.toLocaleString('en') + ' packets';
+  $('body').replaceChildren();
+  $('rows').scrollTop = 0;
+  drawMoreRows();
+}
+
+function drawMoreRows() {
+  const next = matches.slice(drawn, drawn + ROWS_AT_ONCE);
+  drawn += next.length;
+  $('body').append(...next.map(({ p, index, from, to }) =>
+    el('tr', { className: p.finding ? 'bad' : '', data: { index } },
+      el('td', { text: p.time.toFixed(2) }),
+      el('td', { text: `${from} \u2192 ${to}` }),
+      el('td', { text: p.type }),
+      el('td', { text: p.info }))));
 }
 
 function showSheet(on) {
@@ -165,14 +225,15 @@ function openPacket(p) {
   setPlaying(false);
   showSheet(false);
   select(p.finding || (p.from === 'you' ? p.to : p.from), false);
-  state.time = p.time + 0.45; // the packet is halfway along its line
+  state.packet = p;
+  state.time = p.time + 0.45 * state.data.speed; // the packet is halfway along its line
   drawTime();
 }
 
 /* ---------- labels over the map ---------- */
 function drawLabels() {
-  $('labels').replaceChildren(...Object.entries(nodes).map(([key, n]) =>
-    el('button', { text: n.name, className: n.bad ? 'bad' : '', data: { node: key } })));
+  $('labels').replaceChildren(...Object.entries(state.data.nodes).map(([key, n]) =>
+    el('button', { text: n.name, title: n.name, className: n.bad ? 'bad' : '', data: { node: key } })));
 }
 
 export function showMapError() {
@@ -180,6 +241,35 @@ export function showMapError() {
     className: 'no-webgl',
     text: 'The 3D map needs WebGL, which this browser has turned off. The findings and packet list still work.',
   }));
+}
+
+/* ---------- data ---------- */
+function drawAll() {
+  $('seek').max = state.data.length;
+  $('seek').step = state.data.length / 600;
+  drawBars();
+  drawMarks();
+  drawLabels();
+  drawPanel();
+  setPlaying(state.playing);
+  drawTime();
+}
+
+// Shows a real file instead of the sample. Long recordings play faster and very short
+// ones slower, so everything takes 10 to 60 seconds.
+export function showCapture({ nodes, packets, findings }, duration, file) {
+  const speed = Math.max(duration, 0.001) / Math.min(60, Math.max(10, duration));
+  const length = duration + 1.1 * speed; // time for the last packet to arrive
+  state.data = { nodes, packets, findings, length, speed, file };
+  state.time = 0;
+  state.playing = !reducedMotion;
+  state.selected = null;
+  state.packet = null;
+  $('subtitle').textContent = file.name;
+  $('find').value = '';
+  showSheet(false);
+  drawAll();
+  dataChanged();
 }
 
 /* ---------- start ---------- */
@@ -198,10 +288,14 @@ export function startUi() {
   $('play').onclick = () => setPlaying(!state.playing);
   $('seek').oninput = e => { state.time = Number(e.target.value); drawTime(); };
   $('find').oninput = drawRows;
+  $('rows').onscroll = () => {
+    const { scrollTop, clientHeight, scrollHeight } = $('rows');
+    if (drawn < matches.length && scrollTop + clientHeight > scrollHeight - 600) drawMoreRows();
+  };
   $('all').onclick = () => showSheet($('sheet').hidden);
   $('body').onclick = e => {
     const row = e.target.closest('tr');
-    if (row) openPacket(packets[row.dataset.index]);
+    if (row) openPacket(state.data.packets[row.dataset.index]);
   };
 
   addEventListener('keydown', e => {
@@ -215,10 +309,5 @@ export function startUi() {
     }
   });
 
-  drawBars();
-  drawMarks();
-  drawLabels();
-  drawPanel();
-  setPlaying(state.playing);
-  drawTime();
+  drawAll();
 }

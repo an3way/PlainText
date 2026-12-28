@@ -1,13 +1,13 @@
 // The 3D map: devices, connections and flying packets.
 import * as THREE from '../vendor/three/three.module.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { END, nodes, packets, findings } from './sample.js';
-import { state, reducedMotion, onSelectionChange, select, selectNode, nodeOf, drawTime } from './ui.js';
+import { state, reducedMotion, onSelectionChange, onDataChange, select, selectNode, nodeOf, drawTime } from './ui.js';
 
 const RED = 0xff4a5c;
 const BLUE = 0x5c9bff;
 const FLIGHT_TIME = 1.1; // seconds a packet needs to cross its line
-const MAX_PACKETS = 90;  // packets visible at the same time
+const MIN_GAP = 0.1;     // seconds between two packets on the same line and in the same direction
+const MAX_PACKETS = 300; // packets visible at the same time
 
 const linear = color => new THREE.Color(color).convertSRGBToLinear();
 
@@ -153,12 +153,25 @@ function addRouter(group, metal, light) {
   for (let j = 0; j < 4; j++) group.add(place(ball(0.034, light), -0.27 + j * 0.18, 0.25, 0.577));
 }
 
-function addUnknownDevice(group, key) {
+function addCrystal(group, key, node) {
   const crystal = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.62, 0),
-    solid(key, { color: 0xc22742, metalness: 0.55, roughness: 0.1, clearcoat: 1, flatShading: true }));
+    solid(key, { color: node.bad ? 0xc22742 : 0x3f66c2, metalness: 0.55, roughness: 0.1, clearcoat: 1, flatShading: true }));
   group.add(place(crystal, 0, 0.95, 0));
   return crystal;
+}
+
+// One box for a program, three small ones for a group.
+function addBoxes(group, count, metal, light) {
+  const size = count === 1 ? 1 : 0.6;
+  for (let i = 0; i < count; i++) {
+    const angle = i / count * 2 * Math.PI;
+    const distance = count === 1 ? 0 : 0.55;
+    const x = Math.cos(angle) * distance;
+    const z = Math.sin(angle) * distance;
+    group.add(place(slab(size, size, size * 0.8, 0.1, metal), x, 0.12, z));
+    group.add(place(ball(0.04, light), x, 0.12 + size * 0.4, z + size / 2));
+  }
 }
 
 // A round glass base with a glowing edge.
@@ -212,7 +225,7 @@ function dottedFloor() {
 /* ---------- start ---------- */
 export function startScene() {
   const stage = document.getElementById('stage');
-  const labels = [...document.querySelectorAll('#labels button')];
+  let labels = [];
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -239,12 +252,53 @@ export function startScene() {
   controls.autoRotateSpeed = 0.35;
 
   /* devices and the lines between them */
-  const groups = [];
-  const curves = {};
-  const locks = [];
-  const crystals = [];
+  let world = null; // everything that depends on the open file
+  let groups;
+  let curves;
+  let locks;
+  let crystals;
+  let flying; // the packets that are drawn, sorted by time
+  let extent; // distance of the outermost device
 
-  for (const [key, node] of Object.entries(nodes)) {
+  function clearWorld() {
+    if (!world) return;
+    scene.remove(world);
+    world.traverse(object => object.geometry?.dispose());
+    for (const material of materials) {
+      material.map?.dispose();
+      material.dispose();
+    }
+    materials.length = 0;
+  }
+
+  // A download can have thousands of packets per second. Only some of them are drawn.
+  function choosePackets({ packets, nodes, speed }) {
+    const last = {};
+    return packets.filter(p => {
+      if (!nodes[p.from] || !nodes[p.to]) return false;
+      const line = p.from + ' ' + p.to;
+      if (p.time - last[line] < MIN_GAP * speed) return false;
+      last[line] = p.time;
+      return true;
+    });
+  }
+
+  function buildWorld() {
+    clearWorld();
+    world = new THREE.Group();
+    scene.add(world);
+    groups = [];
+    curves = {};
+    locks = [];
+    crystals = [];
+    const { nodes } = state.data;
+    flying = choosePackets(state.data);
+    extent = Math.max(...Object.values(nodes).map(n => Math.hypot(...n.pos)));
+    labels = [...document.querySelectorAll('#labels button')];
+    for (const [key, node] of Object.entries(nodes)) addNode(key, node);
+  }
+
+  function addNode(key, node) {
     const [x, z] = node.pos;
     const tone = node.bad ? RED : BLUE;
     const metal = solid(key, {
@@ -258,23 +312,25 @@ export function startScene() {
     if (node.kind === 'laptop') addLaptop(group, key);
     if (node.kind === 'server') addServer(group, key, metal, light);
     if (node.kind === 'router') addRouter(group, metal, light);
-    if (node.kind === 'odd') crystals.push(addUnknownDevice(group, key));
+    if (node.kind === 'odd' || node.kind === 'device') crystals.push(addCrystal(group, key, node));
+    if (node.kind === 'program') addBoxes(group, 1, metal, light);
+    if (node.kind === 'group' || node.kind === 'nearby') addBoxes(group, 3, metal, light);
     group.traverse(object => { object.userData.node = key; }); // so a click knows what it hit
-    scene.add(group);
+    world.add(group);
     groups.push(group);
 
-    if (key === 'you') continue;
+    if (key === 'you') return;
     const start = new THREE.Vector3(0, 0.75, 0);
     const end = new THREE.Vector3(x, 0.75, z);
     const middle = start.clone().lerp(end, 0.5);
     middle.y = 2.7;
     const curve = curves[key] = new THREE.QuadraticBezierCurve3(start, middle, end);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.019, 8), glowing(key, { color: tone, opacity: 0.8 })));
-    if (node.kind === 'server') {
-      const lock = padlock(key, !node.bad, tone);
+    world.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.019, 8), glowing(key, { color: tone, opacity: 0.8 })));
+    if (node.lock) {
+      const lock = padlock(key, node.lock === 'closed', tone);
       lock.position.copy(curve.getPoint(0.56));
       lock.position.y += 0.34;
-      scene.add(lock);
+      world.add(lock);
       locks.push(lock);
     }
   }
@@ -290,36 +346,54 @@ export function startScene() {
     return mesh;
   });
 
+  // Position of the first packet at or after this time. Halving the range each step
+  // is much faster than checking every packet in every frame.
+  function firstFrom(time) {
+    let low = 0;
+    let high = flying.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (flying[middle].time < time) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
   function drawPackets(selectedNode) {
+    const { findings, speed } = state.data;
+    const flight = FLIGHT_TIME * speed;
+    const inFlight = flying.slice(firstFrom(state.time - flight), firstFrom(state.time));
+    // The packet chosen in the list may have been left out above, but it should be visible.
+    if (state.packet && !inFlight.includes(state.packet)) inFlight.unshift(state.packet);
+
     let used = 0;
-    for (const p of packets) {
-      const progress = (state.time - p.time) / FLIGHT_TIME;
-      if (progress < 0 || progress > 1 || used >= balls.length) continue;
+    for (const p of inFlight) {
+      const progress = (state.time - p.time) / flight;
       const outgoing = p.from === 'you';
       const other = outgoing ? p.to : p.from;
+      if (progress < 0 || progress > 1 || !curves[other] || used >= balls.length) continue;
       const mesh = balls[used++];
       mesh.visible = !selectedNode || selectedNode === 'you' || other === selectedNode;
       curves[other].getPoint(outgoing ? progress : 1 - progress, mesh.position);
       mesh.material.color = p.finding ? badColor : normalColor;
-      const isPassword = p.finding === 'pass' && p.time === findings.pass.at;
+      const isPassword = p.finding === 'pass' && p.time === findings.pass?.at;
       mesh.scale.setScalar(isPassword ? 2.3 : 1);
     }
     for (; used < balls.length; used++) balls[used].visible = false;
   }
-
   /* camera */
   let width = 1;
   let height = 1;
   let narrow = false;
   let goal = null; // where the camera is flying to
 
-  const baseDistance = () => narrow
+  const baseDistance = () => (extent > 6.5 ? extent / 5.8 : 1) * (narrow
     ? 18 * Math.max(1, 1.35 / (width / height))
-    : 19 * Math.max(1, 1.45 / ((width - 350) / (height - 120)));
+    : 19 * Math.max(1, 1.45 / ((width - 350) / (height - 120))));
 
   function focusSelection() {
     const id = state.selected && nodeOf(state.selected);
-    const node = id && nodes[id];
+    const node = id && state.data.nodes[id];
     const target = node
       ? new THREE.Vector3(node.pos[0] * 0.52, 0.6, node.pos[1] * 0.52)
       : new THREE.Vector3(0, 0.3, 0);
@@ -378,7 +452,7 @@ export function startScene() {
   const labelPoint = new THREE.Vector3();
   function drawLabels() {
     for (const label of labels) {
-      const node = nodes[label.dataset.node];
+      const node = state.data.nodes[label.dataset.node];
       labelPoint.set(node.pos[0], node.kind === 'laptop' ? 2.3 : 1.95, node.pos[1]).project(camera);
       const margin = label.offsetWidth / 2 + 4;
       const x = Math.max(margin, Math.min(width - margin, (labelPoint.x + 1) / 2 * width));
@@ -394,8 +468,8 @@ export function startScene() {
     last = now;
 
     if (state.playing) {
-      state.time += dt;
-      if (state.time >= END) state.time = 0;
+      state.time += dt * state.data.speed;
+      if (state.time >= state.data.length) state.time = 0;
       drawTime();
     }
     if (goal) {
@@ -419,6 +493,11 @@ export function startScene() {
     requestAnimationFrame(frame);
   }
 
+  buildWorld();
+  onDataChange(() => {
+    buildWorld();
+    focusSelection();
+  });
   new ResizeObserver(resize).observe(stage);
   resize();
   onSelectionChange(focusSelection);

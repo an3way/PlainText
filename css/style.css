@@ -21,6 +21,7 @@ h1,h2,h3,p{margin:0}
 #stage canvas:active{cursor:grabbing}
 #labels{pointer-events:none;overflow:hidden}
 #labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:5px 12px;border-radius:16px;font-size:14px;line-height:1.35;font-weight:500;white-space:nowrap;background:rgba(12,14,21,.82);border:1px solid var(--line);transition:opacity .25s;will-change:transform}
+#labels button{max-width:210px;overflow:hidden;text-overflow:ellipsis}
 #labels button.bad{border-color:var(--red)}
 #labels button.dim{opacity:.28}
 #labels button:hover,#labels button.on{background:#f3f5fa;color:#0a0c12}
@@ -28,11 +29,11 @@ h1,h2,h3,p{margin:0}
 header{position:absolute;z-index:3;top:18px;left:22px;right:22px;display:flex;align-items:center;gap:12px;pointer-events:none}
 header>*{pointer-events:auto}
 h1{font-size:24px;font-weight:600;letter-spacing:-.03em;margin-right:auto}
-h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--soft)}
+h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---------- findings panel ---------- */
 #panel{position:absolute;z-index:2;left:22px;top:92px;width:348px;max-height:calc(100% - 232px);overflow:auto;border-radius:26px;padding:22px;scrollbar-width:thin}
-#panel h2{font-size:32px;line-height:1.08;font-weight:600;letter-spacing:-.035em;text-wrap:balance}
+#panel h2{font-size:32px;line-height:1.08;font-weight:600;letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere}
 #panel h3{font-size:14px;font-weight:500;color:var(--soft);margin-top:18px}
 #panel .lead{color:var(--soft);margin-top:8px}
 #panel .about{margin-top:14px}
@@ -40,6 +41,7 @@ h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var
 #list button{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:baseline;padding:11px 12px;border-radius:14px}
 #list button:hover{background:rgba(255,255,255,.1)}
 #list i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+#list b{font-weight:400;overflow-wrap:anywhere}
 #list span{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
 .proof{font:14px/1.6 "Geist Mono",monospace;background:rgba(0,0,0,.42);border-radius:14px;padding:12px 14px;margin-top:16px;overflow-wrap:anywhere;white-space:pre-wrap}
 .proof b{color:var(--red);font-weight:500}

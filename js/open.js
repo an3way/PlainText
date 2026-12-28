@@ -1,31 +1,30 @@
 // Opening a file with the button or by dropping it on the page.
+import { showCapture } from './ui.js';
+
 const $ = id => document.getElementById(id);
 
 let worker = null;
 
 function showNote(text) {
   $('note-text').textContent = text; // the file name is not ours, so never use HTML here
-  $('note').hidden = false;
+  $('note').hidden = !text;
 }
 
 const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
-function describe(name, summary) {
-  const { format, count, startMs, duration, warning, connections, own, loopback, lookups, skipped } = summary;
-  const lines = [name];
+// Facts for the panel next to the map.
+function facts({ count, connections, startMs, duration }) {
+  const lines = [`${plural(count, 'packet')} in ${plural(connections, 'connection')}${startMs === null ? '' : `, ${duration.toFixed(1)} s`}.`];
+  if (startMs !== null) lines.push(`Recorded ${new Date(startMs).toLocaleString('en-GB')}.`);
+  return lines;
+}
+
+// Things the person should know before trusting the map.
+function remarks({ warning, skipped, loopback }) {
+  const lines = [];
   if (warning) lines.push('Warning: ' + warning);
-  lines.push(`${plural(count, 'packet')}, ${plural(connections, 'connection')}, ${format} format`);
-  if (startMs !== null) {
-    lines.push(`Starts ${new Date(startMs).toLocaleString('en-GB')}, lasts ${duration.toFixed(1)} s`);
-  }
-  if (skipped) lines.push(`${plural(skipped, 'packet')} of an unsupported kind left out`);
-  if (loopback) lines.push('Recorded inside one computer (loopback), so sites are normally missing.');
-  else if (own.length) lines.push(`Probably recorded on ${own[0]}`);
-  if (lookups.length) {
-    const more = lookups.length - 5;
-    lines.push('Names looked up: ' + lookups.slice(0, 5).join(', ') + (more > 0 ? ` and ${more} more` : ''));
-  }
-  lines.push('', 'The map still shows sample traffic. Your file stays in this browser.');
+  if (skipped) lines.push(`${plural(skipped, 'packet')} of an unsupported kind left out.`);
+  if (loopback) lines.push('This was recorded inside one computer (loopback), so it shows programs and no sites. To see sites, record Wi-Fi or Ethernet.');
   return lines.join('\n');
 }
 
@@ -38,7 +37,11 @@ function openFile(file) {
     worker.terminate();
     worker = null;
   };
-  worker.onmessage = ({ data }) => finish(data.error ? `${file.name}\n${data.error}` : describe(file.name, data.summary));
+  worker.onmessage = ({ data: { error, summary, map } }) => {
+    if (error) return finish(`${file.name}\n${error}`);
+    finish(remarks(summary));
+    showCapture(map, summary.duration ?? 0, { name: file.name, facts: facts(summary) });
+  };
   worker.onerror = () => finish(`${file.name}\nThis file could not be read.`);
   worker.postMessage(file);
 }

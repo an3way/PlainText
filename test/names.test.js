@@ -39,8 +39,8 @@ const netbios = (name, address, { use = 0, group = false } = {}) => Uint8Array.f
 
 /* ---------- reading ---------- */
 test('DHCP: the name, the card and the address', () => {
-  assert.deepEqual(readDhcp(dhcp({ hostname: 'Alisa-iPhone', requested: '192.168.1.30' })),
-    { type: 'request', fromClient: true, mac: PHONE, hostname: 'Alisa-iPhone', address: '192.168.1.30' });
+  assert.deepEqual(readDhcp(dhcp({ hostname: 'Kitchen-iPhone', requested: '192.168.1.30' })),
+    { type: 'request', fromClient: true, mac: PHONE, hostname: 'Kitchen-iPhone', address: '192.168.1.30' });
   const answer = readDhcp(dhcp({ op: 2, type: 5, your: '192.168.1.30', hostname: 'from-the-server' }));
   assert.deepEqual([answer.type, answer.fromClient, answer.address], ['ack', false, '192.168.1.30']);
   assert.equal(readDhcp(dhcp({})).hostname, null);
@@ -109,12 +109,12 @@ function build(packets) {
 
 test('the name from DHCP wins over mDNS, and says where it comes from', () => {
   const { devices } = build([
-    asksForAddress('Alisa-iPhone', PHONE, '192.168.1.30'),
+    asksForAddress('Kitchen-iPhone', PHONE, '192.168.1.30'),
     says('192.168.1.30', PHONE, mdns(dnsAnswer(record('other-name.local', 1, ip('192.168.1.30'))))),
     talkTo('192.168.1.30', PHONE),
   ]);
   assert.equal(devices.length, 1);
-  assert.equal(devices[0].name, 'Alisa-iPhone');
+  assert.equal(devices[0].name, 'Kitchen-iPhone');
   assert.equal(devices[0].nameFrom, 'DHCP');
 });
 

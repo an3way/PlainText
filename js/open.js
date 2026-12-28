@@ -1,10 +1,12 @@
 // Opening a file with the button or by dropping it on the page.
 import { plural } from './format.js';
-import { showCapture } from './ui.js';
+import { createEngine } from './engine.js';
+import { $, state } from './state.js';
+import { showSheet } from './tables.js';
+import { onTool, showCapture } from './ui.js';
 
-const $ = id => document.getElementById(id);
-
-let worker = null;
+let reading = null; // the engine that is still reading a file
+let current = null; // the engine of the recording on the page
 
 function showNote(text) {
   $('note-text').textContent = text; // the file name is not ours, so never use HTML here
@@ -27,22 +29,50 @@ function remarks({ warning, skipped, loopback }) {
   return lines.join('\n');
 }
 
-function openFile(file, about = []) {
-  worker?.terminate(); // a newer file replaces one that is still being read
+async function openFile(file, about = []) {
+  reading?.stop(); // a newer file replaces one that is still being read
+  const engine = reading = createEngine();
   showNote(`Reading ${file.name}…`);
-  worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-  const finish = text => {
-    showNote(text);
-    worker.terminate();
-    worker = null;
-  };
-  worker.onmessage = ({ data: { error, summary, map } }) => {
-    if (error) return finish(`${file.name}\n${error}`);
-    finish(remarks(summary));
-    showCapture(map, summary.duration ?? 0, { name: file.name, facts: [...about, ...facts(summary)] });
-  };
-  worker.onerror = () => finish(`${file.name}\nThis file could not be read.`);
-  worker.postMessage(file);
+  try {
+    const { summary, map } = await engine.ask('open', { file });
+    current?.stop();
+    current = engine;
+    showNote(remarks(summary));
+    showCapture(map, summary.duration ?? 0, { name: file.name, facts: [...about, ...facts(summary)] }, engine);
+  } catch (err) {
+    engine.stop(); // the recording on the page stays open
+    showNote(`${file.name}\n${err.message}`);
+  }
+  if (reading === engine) reading = null;
+}
+
+/* ---------- keys and comparison ---------- */
+async function addKeys(file) {
+  showNote('Opening your connections…');
+  try {
+    const { result, ...tables } = await state.data.engine.ask('keys', { file });
+    Object.assign(state.data, tables);
+    showNote([
+      `${plural(result.opened, 'connection')} opened with your keys. They stay in the memory of this tab. Never share a key file: with it everybody can read the recording.`,
+      result['no key'] && `${plural(result['no key'], 'connection')} without a fitting key.`,
+      result['unsupported cipher'] && `${plural(result['unsupported cipher'], 'connection')} with a cipher that is not supported, for example ChaCha20.`,
+      result['nothing opened'] && `${plural(result['nothing opened'], 'connection')} could not be opened. The keys or some packets are damaged.`,
+    ].filter(Boolean).join('\n'));
+    if (result.opened) showSheet(true, { view: 'data' });
+  } catch (err) {
+    showNote(err.message);
+  }
+}
+
+async function compareWith(file) {
+  showNote(`Reading ${file.name}…`);
+  try {
+    state.data.compare = { name: file.name, ...await state.data.engine.ask('compare', { file }) };
+    showNote('');
+    showSheet(true, { view: 'compare' });
+  } catch (err) {
+    showNote(`${file.name}\n${err.message}`);
+  }
 }
 
 // The demo is a real recording from our own virtual machines, read like any other file.
@@ -67,6 +97,14 @@ export function startOpening() {
     if (file) openFile(file);
     $('file').value = ''; // so the same file can be chosen again
   };
+  onTool(tool => $(tool === 'keys' ? 'keys' : 'earlier').click());
+  for (const [id, use] of [['keys', addKeys], ['earlier', compareWith]]) {
+    $(id).onchange = () => {
+      const [file] = $(id).files;
+      if (file) use(file);
+      $(id).value = '';
+    };
+  }
   $('note-close').onclick = () => { $('note').hidden = true; };
 
   const setDropping = on => $('app').classList.toggle('dropping', on);

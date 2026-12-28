@@ -230,6 +230,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
   function placeOfCard(mac, address) {
     const [known] = addressesOf(mac);
     if (known || macOf([address]) === mac) return resolvers.has(known ?? address) ? findPlace({}, known ?? address) : deviceAt(known ?? address);
+    if (!problems.some(problem => problem.mac === mac)) return deviceAt(address); // the one whose address is claimed
     return placeFor(`device ${mac}`, `Unknown device ${mac.slice(-5)}`, 'device', { card: mac });
   }
 
@@ -269,7 +270,7 @@ export function buildMap({ packets, own, loopback, makers = null }, problems = [
       if (type === 'HTTP') place.http = true;
     }
     const finding = problemOf.get(p);
-    if (finding && place) place.bad = true;
+    if (finding && place && (!p.arp || suspects.get(p.arp.mac) === place)) place.bad = true;
     const via = place && suspects.get(outgoing ? p.dstMac : p.srcMac);
     return { packet: p, via: via && via !== place && !p.arp ? via : null, finding, time, type, info, place, outgoing, src: p.src ?? p.srcMac ?? 'unknown', dst: p.dst ?? p.dstMac ?? 'unknown' };
   });

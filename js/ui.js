@@ -1,46 +1,16 @@
 // Panels, timeline and packet list.
-import { formatBytes, plural } from './format.js';
-import { sample } from './sample.js';
+import { buildReport } from './analyst/report.js';
+import { formatBytes } from './format.js';
+import { $, copyButton, el, formatTime, reducedMotion, saveFile, state } from './state.js';
+import { showSheet, startTables } from './tables.js';
 
-const $ = id => document.getElementById(id);
-
-export const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
-
-// What the person is looking at. scene.js reads this on every frame.
-export const state = {
-  data: sample, // nodes, packets, findings, length in seconds, playback speed
-  time: reducedMotion ? 23.8 : 0,
-  playing: !reducedMotion,
-  selected: null, // key of a finding or a node, null for the overview
-  packet: null, // the packet chosen in the list
-  view: 'findings', // what the panel shows: 'findings' or 'story'
-  event: null, // number of the chosen event in the story
-};
+export { reducedMotion, state };
 
 let passwordShown = false;
 let selectionChanged = () => {};
 export const onSelectionChange = fn => { selectionChanged = fn; };
 let dataChanged = () => {};
 export const onDataChange = fn => { dataChanged = fn; };
-
-// Creates an element. Text goes through textContent, so packet data can never become HTML.
-function el(tag, { text, className, data, ...props } = {}, ...children) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  Object.assign(node.dataset, data);
-  Object.assign(node, props);
-  node.append(...children);
-  return node;
-}
-
-function formatTime(seconds) {
-  const whole = Math.max(0, Math.floor(Math.min(seconds, state.data.length - 0.01)));
-  const two = n => String(n).padStart(2, '0');
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor(whole / 60) % 60;
-  return (hours ? `${hours}:${two(minutes)}` : minutes) + ':' + two(whole % 60);
-}
 
 /* ---------- findings panel ---------- */
 const backButton = () =>
@@ -70,10 +40,15 @@ function fileOverview({ nodes, findings, file }) {
     ...file.facts.map(text => el('p', { className: 'lead', text })),
     count ? findingList(findings) : el('p', {
       className: 'about',
-      text: 'We looked for readable passwords, pages without HTTPS, port scans and unusual DNS lookups. Other problems are possible, so this does not prove that everything is safe.',
+      text: 'We looked for readable passwords, pages without HTTPS, port scans, false ARP messages, unusual DNS lookups, regular contacts, large uploads and old encryption. Other problems are possible, so this does not prove that everything is safe.',
     }),
     el('h3', { text: 'On the map' }),
     buttonList(devices.map(([key, node]) => ({ key, color: node.bad ? '#ff4a5c' : '#5c9bff', name: node.name, value: formatBytes(node.bytes) }))),
+    el('h3', { text: 'Look closer' }),
+    el('div', { className: 'tools' }, ...[
+      ['data', 'Transferred data and files'], ['network', 'What your network tells about you'], ['talks', 'Conversations'],
+      ['keys', 'Add keys to open your own HTTPS'], ['compare', 'Compare with an earlier recording'], ['report', 'Save a report'],
+    ].map(([tool, text]) => el('button', { text, data: { tool } }))),
   ];
 }
 
@@ -91,7 +66,8 @@ function storyView({ story }) {
     el('ol', { className: 'story' }, ...story.map((event, i) => el('li', { className: i === state.event ? 'on' : '' },
       el('button', { className: 'event', data: { event: i } }, el('time', { text: formatTime(event.at) }), el('b', { text: event.text })),
       el('p', {}, el('span', { className: 'sure', text: event.sure }), `. ${event.basis.replace(/ (?=[KM]?B$)/, '\u00a0')}. `,
-        el('button', { className: 'show', text: 'Show packets', ariaLabel: `Show packets: ${event.text}`, data: { packetsOf: i } }))))),
+        el('button', { className: 'show', text: 'Show packets', ariaLabel: `Show packets: ${event.text}`, data: { packetsOf: i } }),
+        ...event.command ? [' ', copyButton('Copy command', event.command)] : [])))),
     el('p', { className: 'legend', text: 'Sure: the packets show it. Likely: at least two signs point to it. Guess: only one sign does.' }),
   ];
 }
@@ -108,6 +84,10 @@ function findingDetails(f) {
   }
   for (const [title, text] of [['What happened', f.what], ['Why it matters', f.why], ['What to do', f.fix], ['How sure we are', f.sure]]) {
     parts.push(el('h3', { text: title }), el('p', { text }));
+  }
+  if (f.command) {
+    parts.push(el('h3', { text: 'Check it yourself' }), el('p', { text: 'This command finds the same packets in Kali. Put the name of your file in place of capture.pcap.' }),
+      el('div', { className: 'proof', text: f.command }), copyButton('Copy command', f.command), ' ', copyButton('Copy Wireshark filter', f.filter));
   }
   // A click on the map opens the finding first, so this is the way to the device.
   const node = state.data.nodes[f.node];
@@ -247,51 +227,6 @@ function setPlaying(on) {
 }
 
 /* ---------- packet list ---------- */
-// Tens of thousands of table rows would freeze the page, so they are added while scrolling.
-const ROWS_AT_ONCE = 300;
-let matches = [];
-let drawn = 0;
-let only = null; // numbers of the packets of one event, null for all packets
-
-function drawRows() {
-  const { nodes, packets } = state.data;
-  const query = $('find').value.toLowerCase();
-  matches = [];
-  packets.forEach((p, index) => {
-    if (only && !only.has(index)) return;
-    // In a group such as "5 others" the packet still knows its real name.
-    const from = p.fromName ?? nodes[p.from].name;
-    const to = p.toName ?? nodes[p.to].name;
-    if ((from + to + p.type + p.info).toLowerCase().includes(query)) matches.push({ p, index, from, to });
-  });
-  drawn = 0;
-  $('count').textContent = plural(matches.length, 'packet');
-  $('every').hidden = !only;
-  $('body').replaceChildren();
-  $('rows').scrollTop = 0;
-  drawMoreRows();
-}
-
-function drawMoreRows() {
-  const next = matches.slice(drawn, drawn + ROWS_AT_ONCE);
-  drawn += next.length;
-  $('body').append(...next.map(({ p, index, from, to }) =>
-    el('tr', { className: p.finding ? 'bad' : '', data: { index } },
-      el('td', { text: p.time.toFixed(2) }),
-      el('td', { text: `${from} \u2192 ${to}` }),
-      el('td', { text: p.type }),
-      el('td', { text: p.info }))));
-}
-
-function showSheet(on, packetNumbers = null) {
-  only = packetNumbers && new Set(packetNumbers);
-  $('sheet').hidden = !on;
-  $('all').querySelector('.long').textContent = on ? 'Back to the map' : 'Show every packet';
-  $('all').querySelector('.short').textContent = on ? 'Map' : 'Packets';
-  $('all').setAttribute('aria-expanded', on);
-  if (on) drawRows();
-}
-
 function openPacket(p) {
   setPlaying(false);
   showSheet(false);
@@ -335,10 +270,10 @@ function drawAll() {
 
 // Shows a real file instead of the sample. Long recordings play faster and very short
 // ones slower, so everything takes 10 to 60 seconds.
-export function showCapture({ nodes, packets, findings, story }, duration, file) {
+export function showCapture(map, duration, file, engine) {
   const speed = Math.max(duration, 0.001) / Math.min(60, Math.max(10, duration));
   const length = duration + 1.1 * speed; // time for the last packet to arrive
-  state.data = { nodes, packets, findings, story, length, speed, file };
+  state.data = { ...map, length, speed, file, engine };
   state.time = 0;
   state.playing = !reducedMotion;
   state.selected = null;
@@ -353,7 +288,16 @@ export function showCapture({ nodes, packets, findings, story }, duration, file)
 }
 
 /* ---------- start ---------- */
+let openTool = () => {};
+export const onTool = fn => { openTool = fn; };
+function useTool(tool) {
+  if (tool === 'report') saveFile(buildReport(state.data), 'plaintext-report.md', 'text/markdown');
+  else if (tool === 'keys' || tool === 'compare') openTool(tool);
+  else showSheet(true, { view: tool });
+}
+
 export function startUi() {
+  startTables(openPacket);
   $('panel').onclick = e => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -367,7 +311,10 @@ export function startUi() {
       const index = Number(button.dataset.packetsOf);
       showEvent(index);
       $('find').value = '';
-      showSheet(true, state.data.story[index].packets);
+      showSheet(true, { numbers: state.data.story[index].packets });
+    } else if (button.dataset.tool) useTool(button.dataset.tool);
+    else if (button.classList.contains('link')) {
+      // It does its own work.
     } else select(button.dataset.go);
   };
   $('labels').onclick = e => {
@@ -377,24 +324,12 @@ export function startUi() {
   $('marks').onclick = e => { if (e.target.dataset.key) select(e.target.dataset.key); };
   $('play').onclick = () => setPlaying(!state.playing);
   $('seek').oninput = e => { state.time = Number(e.target.value); drawTime(); };
-  $('find').oninput = drawRows;
-  $('rows').onscroll = () => {
-    const { scrollTop, clientHeight, scrollHeight } = $('rows');
-    if (drawn < matches.length && scrollTop + clientHeight > scrollHeight - 600) drawMoreRows();
-  };
-  $('every').onclick = () => showSheet(true);
-  $('all').onclick = () => showSheet($('sheet').hidden);
-  $('body').onclick = e => {
-    const row = e.target.closest('tr');
-    if (row) openPacket(state.data.packets[row.dataset.index]);
-  };
-
   addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (!$('sheet').hidden) showSheet(false);
       else if (state.selected) select('');
     }
-    if (e.key === ' ' && !/INPUT|BUTTON/.test(e.target.tagName)) {
+    if (e.key === ' ' && !/INPUT|BUTTON|SUMMARY|AUDIO/.test(e.target.tagName)) {
       e.preventDefault();
       $('play').click();
     }

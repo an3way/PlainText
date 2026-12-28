@@ -14,18 +14,32 @@ For practice, and because I enjoy digging through network traffic: taking it apa
 
 | Finding | How | When it can be wrong |
 | --- | --- | --- |
-| Password in plain text | HTTP forms, HTTP Basic, FTP, POP3, Telnet | A form field can have an unexpected name |
+| Password in plain text | HTTP forms, HTTP Basic, FTP, POP3, Telnet, MQTT | A form field can have an unexpected name |
 | Site without HTTPS | A page arrived over HTTP | The page may hold nothing private |
 | Port scan | One device tries 15 or more ports of another within 10 seconds, and most are closed | Normal network tools do the same |
 | Unusual DNS | 10 or more long, random-looking names under one domain | Content networks and antivirus programs do this too |
+| ARP spoofing | Two network cards claim the same address | A router was replaced, or an address moved to another device |
+| Regular contact | 5 or more connections at nearly equal intervals | Update checks look the same |
+| Large upload | A device sent 5 MB or more, and at least 5 times what it received | A backup does this too |
+| Weak protection | TLS 1.0 and 1.1, certificates outside their dates, Telnet, FTP, SMBv1 | The clock of the recording computer was wrong |
 
-Every finding shows its proof and says how sure it is. Passwords stay hidden until you press "Show".
+Every finding shows its proof, says how sure it is, and gives a `tshark` command that finds the same packets. Passwords stay hidden until you press "Show".
 
 ## Names
 
-- **Sites:** the name from the HTTP request or from the start of the encrypted connection, otherwise from DNS.
+- **Sites:** the name from the HTTP request, from the start of the TLS or QUIC connection, or from a TLS 1.2 certificate, otherwise from DNS. The map says which one it was.
 - **Devices in the local network:** the name they give themselves in DHCP, mDNS, LLMNR, NetBIOS or a UPnP description. The most reliable source wins, and the map says which one it was. A device can also give a false name.
 - **Network cards:** the maker, from the start of the MAC address. Phones often use random addresses, and then the maker is unknown.
+
+## Look closer
+
+- **Data:** requests, answers, form fields and files, with type, size and SHA-256. Files can be saved, and pictures shown. "Follow stream" shows a whole conversation, and a decoder opens Base64, hex, URL encoding and JWT.
+- **Your own HTTPS:** with the key file of your browser (`SSLKEYLOGFILE`), the site opens your TLS 1.2 and 1.3 connections with AES-GCM, including HTTP/2. Without the keys they stay closed. The keys stay in the memory of the tab.
+- **Conversations, protocols and a filter** such as `host:mugglow.test proto:http`.
+- **Your network:** what each device gives away without anybody reading a message. Names can be hidden for a screenshot.
+- **Comparison** with an earlier recording: new devices, sites and open ports.
+- **Printer, smart home and calls:** documents sent to a printer, MQTT messages, and phone calls without encryption.
+- **Report** as a Markdown file, without the passwords we found.
 
 ## The story
 
@@ -54,7 +68,8 @@ Packets can come from an attacker, so the parser checks every length before usin
 1. `js/worker.js` runs in the background, so a big file does not freeze the page.
 2. `js/parse/` reads the file, decodes the packets and groups them into connections.
 3. `js/detect/` looks for problems, with one file for each kind.
-4. `js/map.js` chooses what the map shows, and `js/story.js` turns the traffic into events. `js/scene.js` draws the map, and `js/ui.js` draws the panels, the timeline and the packet list.
+4. `js/data/` collects messages, files and calls. `js/decrypt/` opens TLS with your keys. `js/analyst/` writes commands, conversations and the report.
+5. `js/map.js` chooses what the map shows, and `js/story.js` turns the traffic into events. `js/scene.js` draws the map, `js/ui.js` draws the panels and the timeline, and `js/tables.js` the lists.
 
 It is plain JavaScript without a framework or a build step.
 
@@ -70,13 +85,14 @@ Then open http://localhost:8000. The tests need Node.js: `node --test`.
 
 ## The demo recording
 
-It was made in two virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`), and the other signs in, scans it and sends random DNS lookups (`demo/record.sh`). The password is invented. `demo/names.sh` is a second script for the lab: it joins the network like a new device and announces invented names.
+It was made in two virtual machines on an isolated network. One runs an invented coffee shop without HTTPS (`demo/coffee.py`), and the other signs in, scans it and sends random DNS lookups (`demo/record.sh`). The password is invented. `demo/names.sh` is a second script for the lab: it joins the network like a new device and announces invented names. `demo/lab.py` makes invented files, HTTPS with keys, a print job, lamp messages and a call.
 
 ## What it cannot do
 
-- Read encrypted traffic. For HTTPS it shows the site name, if visible, and how much data moved.
+- Break encryption. Without your own keys it stays closed. For HTTPS it shows the site name, if visible, and how much data moved.
 - Open Wi-Fi recordings made in monitor mode, or files over 300 MB.
-- Read site names from QUIC. Those names come only from DNS.
+- Open QUIC content or ChaCha20 connections, even with keys, or files packed with Brotli.
+- Show every device in a very busy recording. The smallest ones are put into one group.
 - Find slow port scans, or any problem that is not in the table above. "Nothing suspicious found" does not prove that everything is safe.
 
 ## AI and me
@@ -85,7 +101,7 @@ I led this project, and Claude Code, an AI assistant, wrote the code and most of
 
 - **Direction:** the idea, the rules for security and privacy, and the order of the stages are mine. Nothing was published without my approval.
 - **Lab work:** I set up the network between the two virtual machines and recorded the traffic.
-- **Understanding:** I questioned the parts I did not know, down to single commands, and summed up the main ideas in my own words before moving on.
+- **Understanding:** I questioned the parts I did not know, down to single commands, and summed up the main ideas of the first seven stages in my own words. Stages 8 to 17 were built in one go, and I am still working through them.
 
 The first real recording exposed a mistake in the port scan detector that the tests had missed. The [stage records](DEVLOG.md) tell that story and how the rest was built.
 

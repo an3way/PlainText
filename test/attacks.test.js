@@ -48,6 +48,7 @@ test('the map leads the traffic through the device in the middle, and the story 
   const { nodes, packets, findings, story } = buildMap(all, findProblems(all));
   const [key, node] = Object.entries(nodes).find(([, n]) => n.mac === EVIL_MAC);
   assert.equal(node.name, EVIL);
+  assert.equal(Object.values(nodes).find(n => n.name === ROUTER).bad, undefined); // the victim is not the suspect
   assert.match(node.about, /Traffic of others goes through this device/);
   assert.deepEqual(packets.filter(p => p.protocol === 'TCP').map(p => p.via), [undefined, undefined, undefined, key, key, key]);
   assert.equal(Object.values(findings).find(f => f.short === 'ARP spoofing').node, key);

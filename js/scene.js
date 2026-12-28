@@ -260,6 +260,7 @@ export function startScene() {
   let world = null; // everything that depends on the open file
   let groups;
   let curves;
+  let detours; // from the device in the middle to the real target
   let locks;
   let crystals;
   let flying; // the packets that are drawn, sorted by time
@@ -294,6 +295,7 @@ export function startScene() {
     scene.add(world);
     groups = [];
     curves = {};
+    detours = {};
     locks = [];
     crystals = [];
     const { nodes } = state.data;
@@ -301,6 +303,19 @@ export function startScene() {
     extent = Math.max(...Object.values(nodes).map(n => Math.hypot(...n.pos)));
     labels = [...document.querySelectorAll('#labels button')];
     for (const [key, node] of Object.entries(nodes)) addNode(key, node);
+    for (const { via, from, to } of flying) if (via) addDetour(via, from === 'you' ? to : from);
+  }
+
+  // Traffic that goes through a device where it does not belong.
+  function addDetour(via, other) {
+    const name = `${via} ${other}`;
+    const { nodes } = state.data;
+    if (detours[name] || !nodes[via] || !nodes[other]) return;
+    const [start, end] = [via, other].map(key => new THREE.Vector3(nodes[key].pos[0], 0.75, nodes[key].pos[1]));
+    const middle = start.clone().lerp(end, 0.5);
+    middle.y = 2.7;
+    detours[name] = new THREE.QuadraticBezierCurve3(start, middle, end);
+    world.add(new THREE.Mesh(new THREE.TubeGeometry(detours[name], 60, 0.019, 8), glowing(via, { color: RED, opacity: 0.8 })));
   }
 
   function addNode(key, node) {
@@ -378,8 +393,12 @@ export function startScene() {
       const other = outgoing ? p.to : p.from;
       if (progress < 0 || progress > 1 || !curves[other] || used >= balls.length) continue;
       const mesh = balls[used++];
-      mesh.visible = !selectedNode || selectedNode === 'you' || other === selectedNode;
-      curves[other].getPoint(outgoing ? progress : 1 - progress, mesh.position);
+      mesh.visible = !selectedNode || selectedNode === 'you' || other === selectedNode || p.via === selectedNode;
+      const way = outgoing ? progress : 1 - progress;
+      const detour = p.via && detours[`${p.via} ${other}`];
+      if (!detour) curves[other].getPoint(way, mesh.position);
+      else if (way < 0.5) curves[p.via].getPoint(way * 2, mesh.position);
+      else detour.getPoint(way * 2 - 1, mesh.position);
       mesh.material.color = p.finding ? badColor : normalColor;
       const isPassword = p.finding === 'pass' && p.time === findings.pass?.at;
       mesh.scale.setScalar(isPassword ? 2.3 : 1);

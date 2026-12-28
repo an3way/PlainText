@@ -11,3 +11,4 @@ STAGES.md
 # Key files can open encrypted traffic
 *.keylog
 *keys*.log
+lab-out/

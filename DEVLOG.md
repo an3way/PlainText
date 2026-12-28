@@ -133,7 +133,7 @@ What the tests and real recordings changed:
 
 All 70 tests pass, and the view was tried in a real browser, on a wide screen and at phone size.
 
-## Stage 8: Exact names (in progress)
+## Stage 8: Exact names
 
 ### Part 1: Who made the network card
 
@@ -149,3 +149,36 @@ All 70 tests pass, and the view was tried in a real browser, on a wide screen an
 - Invisible characters are removed from names, because they could hide or turn around a part of the text.
 - **Checked so far:** 90 tests, including damaged messages, and invented messages that tshark reads in the same way. My own recordings contain no DHCP.
 - **Still open:** a recording in the lab with real DHCP. The script for it is `demo/names.sh`, and it has not been run yet.
+
+### Parts 3 and 4: Certificates and QUIC
+
+- The examples from RFC 9001 pass. On a private recording, the 7 names from QUIC, the 4 from TLS and the number of certificates (3) are the same as in tshark.
+- A field for encrypted names (ECH) only gets the words "may be hidden", because browsers often send it empty.
+
+## Stages 9 to 17: Data, keys, attacks and more
+
+Built in one go. The order was 9 and 10, 12 and 13, 16 and 17, then 11, 14 and 15.
+
+**Checked against other programs:**
+
+| What | Compared with | Result |
+| --- | --- | --- |
+| Decrypted HTTPS, five kinds including HTTP/2 | tshark with the same keys | Same text |
+| TLS 1.3 | Example from RFC 8448 | Passes |
+| Printed PDF and downloaded PNG | SHA-256 of the sent files | Same |
+| Voice of a call, both G.711 kinds | ffmpeg | Same values |
+| Commands of all findings and events that have one | tshark | Find all our packets |
+| TCP conversations | tshark | Same number of conversations and packets |
+| New detectors on three private recordings | | No findings |
+
+Most of these recordings were generated. `demo/lab.py` was also recorded for real, inside one computer: files, keys, print job, lamp and call came out right.
+
+**What the checks found:**
+
+- The first run of the RFC 8448 example failed. The code was right: the script that copied the example had taken the wrong key.
+- The command for pages without HTTPS missed packets, because `http` in Wireshark only matches the last packet of a page. The command for passwords only knew one protocol at a time.
+- In an ARP attack the map marked the real router as an unknown, suspicious device. Only the suspect is marked now.
+
+**Known limits:** the limits for beacons and uploads are first values. Systems and browsers are recognised by a few own rules, so they are only guesses. The list of advertising companies is short and our own.
+
+**Still open:** ARP spoofing was only tested with generated packets. The lab recordings between two machines, real DHCP, and the commands in Kali still have to be tried.

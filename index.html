@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Only files from this site may load or be contacted, so a capture has nowhere to leak to. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Plaintext traffic map</title>
 <meta name="description" content="See a network capture as a 3D map, with security problems explained in plain words.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -29,27 +29,24 @@
   <section id="panel" class="glass" aria-live="polite"></section>
 
   <section id="sheet" class="glass" hidden>
-    <div>
-      <input id="find" type="search" placeholder="Filter by site, protocol or text" aria-label="Filter packets">
+    <div id="tabs" class="views" hidden></div>
+    <div id="bar">
+      <input id="find" type="search" placeholder="Text, or host: ip: port: proto:" aria-label="Filter the list">
       <span id="count"></span>
       <button id="every" hidden>Show all packets</button>
     </div>
     <div id="rows">
-      <table>
-        <thead>
-          <tr>
-            <th class="col-time">Time</th>
-            <th class="col-route">Route</th>
-            <th class="col-type">Type</th>
-            <th>What anyone could see</th>
-          </tr>
-        </thead>
+      <div id="page" hidden></div>
+      <table id="table">
+        <thead><tr id="head-row"></tr></thead>
         <tbody id="body"></tbody>
       </table>
     </div>
   </section>
 
   <input id="file" type="file" accept=".pcap,.pcapng,.cap" hidden>
+  <input id="keys" type="file" hidden>
+  <input id="earlier" type="file" accept=".pcap,.pcapng,.cap" hidden>
   <div id="note" class="glass" role="status" hidden>
     <p id="note-text"></p>
     <button id="note-close">Close</button>

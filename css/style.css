@@ -2,14 +2,18 @@
 :root{color-scheme:dark;--ink:#f3f5fa;--soft:#aab2c4;--red:#ff5a6a;--blue:#74a9ff;--line:rgba(255,255,255,.15);--glass:rgba(24,28,40,.52)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:#07080d;color:var(--ink);font:16px/1.5 Geist,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+body{margin:0;background:#07080d;color:var(--ink);font:16px/1.5 Archivo,Geist,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;text-align:start}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 h1,h2,h3,p{margin:0}
 .glass{background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.03) 45%),var(--glass);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 24px 60px rgba(0,0,0,.4);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%)}
-.pill{min-height:44px;padding:0 18px;border-radius:22px;font-weight:500;white-space:nowrap}
-.pill:hover{background-color:rgba(255,255,255,.12)}
+/* One filled button at a time: first the demo, later an own file. */
+.act{min-height:44px;padding:0 14px;border-radius:10px;font-weight:550;white-space:nowrap}
+.act:hover{text-decoration:underline;text-underline-offset:5px}
+#app:not(.own) #demo,#app.own #open{background:#f3f5fa;color:#0a0c12;padding:0 20px}
+#app:not(.own) #demo:hover,#app.own #open:hover{background:#fff;text-decoration:none}
+#demo{order:1}#app.own #demo{order:0}
 [hidden]{display:none!important}
 .short{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -21,32 +25,40 @@ h1,h2,h3,p{margin:0}
 #stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #stage canvas:active{cursor:grabbing}
 #labels{pointer-events:none;overflow:hidden}
-#labels b{font-weight:inherit}
-#labels small{display:none;font-size:12px;font-weight:400;color:var(--soft)}
-#labels .on small,#labels button:hover small,#labels button:focus-visible small,#labels.few small{display:block}
-#labels .on small{color:inherit;opacity:.75}
-#labels button{position:absolute;left:0;top:0;pointer-events:auto;padding:5px 12px;border-radius:16px;font-size:14px;line-height:1.35;font-weight:500;white-space:nowrap;background:rgba(12,14,21,.82);border:1px solid var(--line);transition:opacity .25s;will-change:transform}
-#labels button{max-width:210px;overflow:hidden;text-overflow:ellipsis}
-#labels button.bad{border-color:var(--red)}
-#labels button.dim{opacity:.28}
-#labels button:hover,#labels button.on{background:#f3f5fa;color:#0a0c12}
+/* Names stand directly on the map, without a frame. The shadow keeps them readable. */
+#labels button{position:absolute;left:0;top:0;pointer-events:auto;max-width:230px;padding:8px 10px;font-size:15px;line-height:1.3;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px #07080d,0 1px 10px #07080d,0 0 18px #07080d;transition:opacity .25s;will-change:transform}
+#labels b{font-weight:600}
+#labels small{display:none;font-size:13px;color:#c5ccda}
+#labels .on small,#labels button:hover small,#labels button:focus-visible small{display:block}
+#labels button.bad b{color:#ff8b97}
+#labels button.dim{opacity:.3}
+#labels button:hover b,#labels button.on b{color:#fff}
 #labels .no-webgl{position:absolute;right:24px;bottom:150px;max-width:300px}
+.chip,.ports{position:absolute;left:0;top:0;margin:0;opacity:0;transition:opacity .28s;pointer-events:none;will-change:transform}
+.chip.on,.ports.on{opacity:1}
+#overlay{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.chip{padding:6px 11px;border-radius:7px;font:600 15px/1.3 "Geist Mono",monospace;white-space:nowrap;background:#f3f5fa;color:#0a0c12;box-shadow:0 8px 26px rgba(0,0,0,.5)}
+.ports{text-align:center}
+.ports p{margin-top:9px;font-size:15px;font-weight:600;white-space:nowrap}
+.dots{display:grid;grid-template-columns:repeat(20,6px);gap:4px;justify-content:center}
+.dots i{width:6px;height:6px;border-radius:1.5px;background:rgba(255,255,255,.2);transition:background .2s}
+.dots .closed{background:var(--red)}
+.dots .open{background:#fff;box-shadow:0 0 0 2.500px rgba(255,255,255,.35)}
 header{position:absolute;z-index:3;top:18px;left:22px;right:22px;display:flex;align-items:center;gap:12px;pointer-events:none}
 header>*{pointer-events:auto}
-h1{font-size:24px;font-weight:600;letter-spacing:-.03em;margin-right:auto}
+h1{font-size:22px;font-weight:700;font-stretch:118%;letter-spacing:-.01em;margin-right:auto}
 h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---------- findings panel ---------- */
 #panel{position:absolute;z-index:2;left:22px;top:92px;width:348px;max-height:calc(100% - 232px);overflow:auto;border-radius:26px;padding:22px;scrollbar-width:thin}
-#panel h2{font-size:32px;line-height:1.08;font-weight:600;letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere}
+#panel h2{font-size:27px;line-height:1.12;font-weight:650;font-stretch:115%;letter-spacing:-.012em;text-wrap:balance;overflow-wrap:anywhere}
 #panel h3{font-size:14px;font-weight:500;color:var(--soft);margin-top:18px}
 #panel .lead{color:var(--soft);margin-top:8px}
 #panel .about{margin-top:14px}
 .list{display:grid;gap:4px;margin:16px -12px -12px}
-.list button{display:grid;grid-template-columns:12px 1fr auto;gap:12px;align-items:baseline;padding:11px 12px;border-radius:14px}
+.list button{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:baseline;padding:11px 12px;border-radius:14px}
 .list button:hover{background:rgba(255,255,255,.1)}
-.list i{width:10px;height:10px;border-radius:50%;background:var(--c)}
-.list b{font-weight:400;overflow-wrap:anywhere}
+.list b{font-weight:550;overflow-wrap:anywhere}
 .list span{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
 .proof{font:14px/1.6 "Geist Mono",monospace;background:rgba(0,0,0,.42);border-radius:14px;padding:12px 14px;margin-top:16px;overflow-wrap:anywhere;white-space:pre-wrap}
 .proof b{color:var(--red);font-weight:500}
@@ -78,11 +90,11 @@ h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var
 #bars{position:absolute;inset:20px 0 0;display:flex;align-items:flex-end;gap:2px}
 #bars i{flex:1;border-radius:2px;background:#59709c;min-height:3px}
 #bars i.bad{background:var(--red)}
-#head{position:absolute;top:14px;bottom:-2px;width:2px;background:#fff;border-radius:2px;pointer-events:none}
+#head{position:absolute;top:20px;bottom:-2px;width:2px;background:#fff;border-radius:2px;pointer-events:none}
 #seek{position:absolute;inset:16px 0 0;width:100%;height:46px;margin:0;opacity:0;cursor:pointer}
 #track:has(#seek:focus-visible){outline:2px solid #fff;outline-offset:6px;border-radius:8px}
-#marks button{position:absolute;top:-3px;transform:translateX(-50%);font-size:13px;color:#ff9ba5;white-space:nowrap}
-#marks button:hover{color:#fff}
+#marks button{position:absolute;top:-3px;transform:translateX(-50%);font-size:14px;font-weight:600;color:#fff;white-space:nowrap;opacity:0;transition:opacity .3s}
+#marks .now,#marks button:hover,#marks button:focus-visible{opacity:1}
 
 /* ---------- packet list ---------- */
 #sheet{position:absolute;z-index:2;left:392px;right:22px;top:92px;bottom:128px;border-radius:26px;padding:18px 8px 8px 20px;display:flex;flex-direction:column;gap:10px;background-color:rgba(14,17,26,.86)}
@@ -109,8 +121,8 @@ h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var
 .ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
 .share{display:block;width:100%;min-width:60px;height:8px;margin-top:7px;border-radius:4px;background:rgba(255,255,255,.1)}
 .share i{display:block;height:100%;border-radius:4px;background:var(--blue)}
-.said{margin-top:14px;padding-left:12px;border-left:3px solid var(--blue)}
-.said.answer{border-color:#c99aff}
+.said{margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(116,169,255,.14)}
+.said.answer{background:rgba(255,255,255,.07)}
 .said p{font-size:13px;color:var(--soft)}
 pre{margin:6px 0 0;font:13px/1.55 "Geist Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .secret{color:var(--red);text-decoration:underline dotted;text-underline-offset:4px;overflow-wrap:anywhere}
@@ -155,24 +167,26 @@ tbody tr:hover{background:rgba(255,255,255,.07)}
   header{top:10px;left:14px;right:14px;gap:8px}
   h1{font-size:20px}
   h1 small{font-size:13px}
-  .pill{padding:0 13px;font-size:14px}
+  .act{padding:0 9px;font-size:15px}
   #panel{left:14px;right:14px;width:auto;top:50%;bottom:104px;max-height:none;padding:18px}
   #panel h2{font-size:26px}
   #time{left:14px;right:14px;bottom:10px;grid-template-columns:48px 1fr;gap:12px;padding:10px 16px 10px 10px}
   #clock{display:none}
   #play{width:48px;height:48px}
-  #marks button{width:28px;overflow:hidden;color:transparent}
-  #marks button::after{content:"";position:absolute;left:10px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--red)}
   #sheet{left:14px;right:14px;top:66px;bottom:104px}
   #table[data-kind=talks]{min-width:860px}
   #table[data-kind=data] :is(th,td):nth-child(n+4){display:none}
-  #labels button{font-size:13px;padding:3px 9px}
+  #labels button{font-size:14px;padding:4px 6px}
 }
 /* On a phone the buttons use shorter words, so all three fit. */
 @media(max-width:520px){
   .long{display:none}
   .short{display:inline}
   h1{flex:1;min-width:0}
-  header .pill{flex:none}
+  header .act{flex:none}
 }
-@media(max-width:359px){header{gap:5px}.pill{padding:0 9px;font-size:13px}h1{font-size:17px}}
+@media(max-width:359px){header{gap:2px}.act{padding:0 7px;font-size:14px}h1{font-size:17px}}
+/* Tools that are not needed at first sight */
+.more{margin-top:14px;border-top:0}
+.more summary{color:var(--soft)}
+.more summary:hover{color:#fff}

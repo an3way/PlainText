@@ -1,18 +1,18 @@
 // The 3D map: devices, connections and flying packets.
 import * as THREE from '../vendor/three/three.module.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { flyingCards, portWalls } from './attacks.js';
+import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
+import { flyingCards, portGrids } from './attacks.js';
 import { distanceToFit, middleOf } from './camera.js';
+import { $, el } from './state.js';
 import { state, reducedMotion, onSelectionChange, onDataChange, select, selectNode, nodeOf, drawTime } from './ui.js';
 
 const RED = 0xff4a5c;
 const BLUE = 0x5c9bff;
 const FLIGHT_TIME = 1.1; // seconds a packet needs to cross its line
+const CHIP_TIME = 2.2;   // seconds a readable text needs, slower than a packet
 const MIN_GAP = 0.1;     // seconds between two packets on the same line and in the same direction
 const MAX_PACKETS = 300; // packets visible at the same time
-
-const CARD_PIXELS = 25;  // cards are never lower than this, so they can be read on a phone
-const MAX_TEXTURES = 32; // texts kept ready for cards
 
 const FEW_PLACES = 4;    // up to this many, the camera comes closer
 
@@ -110,34 +110,53 @@ function screenTexture() {
   ctx.stroke();
   const texture = new THREE.CanvasTexture(canvas);
   texture.encoding = THREE.sRGBEncoding;
+  texture.flipY = false; // models count from the top
   texture.anisotropy = 8;
   return texture;
 }
 
 /* ---------- devices ---------- */
+// The laptop is a model from Blender, see tools/make-laptop.py.
+let laptopModel = null;
+export async function loadModels() {
+  const { scene } = await new GLTFLoader().loadAsync('models/laptop.glb');
+  laptopModel = scene;
+}
+
 function addLaptop(group, key) {
-  const aluminium = solid(key, { color: 0xd5dbe8, metalness: 0.9, roughness: 0.22, clearcoat: 0.6 });
-  group.add(place(slab(2.5, 1.7, 0.13, 0.14, aluminium), 0, 0.1, 0.25));
-
-  const keys = solid(key, { color: 0x11141c, roughness: 0.5 });
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 11; col++) {
-      group.add(place(slab(0.165, 0.15, 0.03, 0.03, keys), -0.95 + col * 0.19, 0.225, -0.32 + row * 0.18));
+  const laptop = laptopModel.clone();
+  const own = new Map(); // the materials are copied, because they fade together with the device
+  laptop.traverse(part => {
+    if (!part.isMesh) return;
+    const { material } = part;
+    if (!own.has(material)) {
+      if (material.name === 'screen') own.set(material, glowing(key, { map: screenTexture() }));
+      else {
+        const copy = material.clone();
+        copy.transparent = true;
+        if (copy.metalness < 0.5) copy.envMapIntensity = 0.45; // black parts stay black
+        own.set(material, register(copy, key));
+      }
     }
-  }
-  const touchpad = solid(key, { color: 0x9aa4b8, metalness: 0.8, roughness: 0.3 });
-  group.add(place(slab(0.8, 0.46, 0.012, 0.05, touchpad), 0, 0.226, 0.72));
+    part.material = own.get(material);
+  });
+  group.add(place(contactShadow(key, 3.3, 2.5), 0, 0.097, 0.1), place(laptop, 0, 0.115, 0.12));
+}
 
-  const lid = slab(2.5, 1.62, 0.08, 0.12, aluminium);
-  lid.position.z = -0.81;
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.36, 1.48), glowing(key, { map: screenTexture() }));
-  screen.rotation.x = -Math.PI / 2;
-  place(screen, 0, 0.084, -0.81);
-  const hinge = new THREE.Group();
-  hinge.add(lid, screen);
-  place(hinge, 0, 0.2, -0.6);
-  hinge.rotation.x = 1.22;
-  group.add(hinge);
+// A soft shadow where a device touches its base. Without it the device seems to float.
+function contactShadow(key, shadowWidth, shadowDepth) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(64, 64, 20, 64, 64, 64);
+  gradient.addColorStop(0, 'rgba(0,0,0,.85)');
+  gradient.addColorStop(0.6, 'rgba(0,0,0,.5)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 128);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(shadowWidth, shadowDepth), glowing(key, { map: new THREE.CanvasTexture(canvas), depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  return shadow;
 }
 
 function addServer(group, key, metal, light) {
@@ -196,75 +215,6 @@ function addBase(group, key, node, light) {
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.09;
   group.add(disc, ring);
-}
-
-/* ---------- attacks ---------- */
-// A readable text on a small dark card that always faces the camera.
-function cardTexture(text, color) {
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  const font = '500 44px "Geist Mono", monospace';
-  ctx.font = font;
-  canvas.width = Math.ceil(ctx.measureText(text).width) + 72;
-  canvas.height = 96;
-  ctx.font = font; // a new size resets the canvas
-  const [w, h, r] = [canvas.width, canvas.height, 26];
-  ctx.beginPath();
-  ctx.moveTo(4 + r, 4);
-  ctx.arcTo(w - 4, 4, w - 4, h - 4, r);
-  ctx.arcTo(w - 4, h - 4, 4, h - 4, r);
-  ctx.arcTo(4, h - 4, 4, 4, r);
-  ctx.arcTo(4, 4, w - 4, 4, r);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(12,14,21,.94)';
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 36, h / 2 + 3);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.encoding = THREE.sRGBEncoding;
-  texture.anisotropy = 8;
-  return { texture, shape: w / h };
-}
-
-function newCard() {
-  const card = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, toneMapped: false, depthTest: false }));
-  card.renderOrder = 5; // in front of padlocks and lines
-  return card;
-}
-
-const DOOR = { waiting: linear(0x39415a), knocked: linear(0xffd2c4), closed: linear(0xc23a52), open: linear(0xffffff) };
-const DOOR_SIZE = [0.045, 0.3];
-
-// Doors in rings around the device, one for each port that was tried.
-function addDoors(group, key, { doors }) {
-  const rows = doors.length > 40 ? 2 : 1;
-  const perRow = Math.ceil(doors.length / rows);
-  const radius = baseRadius(key) + 0.34;
-  const width = Math.min(0.24, 2 * Math.PI * radius / perRow * 0.74);
-  const mesh = new THREE.InstancedMesh(
-    slab(width, ...DOOR_SIZE, 0.015, null).geometry, solid(key, { color: 0xffffff, metalness: 0.1, roughness: 0.42 }), doors.length);
-  const spot = new THREE.Object3D();
-  const spots = doors.map((door, i) => {
-    const angle = (i % perRow) / perRow * 2 * Math.PI;
-    return { angle, x: Math.sin(angle) * radius, y: 0.04 + Math.floor(i / perRow) * 0.37, z: Math.cos(angle) * radius };
-  });
-  function draw(i, color, isOpen) {
-    const { angle, x, y, z } = spots[i];
-    spot.position.set(x, y, z);
-    spot.rotation.set(0, angle + (isOpen ? 1.15 : 0), 0); // an open door stands ajar
-    spot.scale.setScalar(isOpen ? 1.25 : 1);
-    spot.updateMatrix();
-    mesh.setMatrixAt(i, spot.matrix);
-    mesh.setColorAt(i, color);
-  }
-  doors.forEach((door, i) => draw(i, DOOR.waiting, false));
-  mesh.frustumCulled = false; // its size is only known for one door
-  group.add(mesh);
-  return { mesh, draw, spots };
 }
 
 /* ---------- surroundings ---------- */
@@ -337,7 +287,7 @@ export function startScene() {
   let locks;
   let crystals;
   let flying; // the packets that are drawn, sorted by time
-  let walls; // port scans
+  let grids = []; // port scans
   let cards; // readable data on its way
   let extent; // distance of the outermost device
 
@@ -373,60 +323,14 @@ export function startScene() {
     detours = {};
     locks = [];
     crystals = [];
-    walls = [];
     const { nodes } = state.data;
     flying = choosePackets(state.data);
     extent = Math.max(...Object.values(nodes).map(n => Math.hypot(...n.pos)));
     labels = [...document.querySelectorAll('#labels button')];
     for (const [key, node] of Object.entries(nodes)) addNode(key, node);
-    cards = flyingCards(state.data).filter(({ packet: p }) => nodes[p.from] && nodes[p.to]);
-    for (const wall of portWalls(state.data)) if (nodes[wall.node]) addWall(wall);
+    cards = flyingCards(state.data).filter(({ packet: p }) => curves[p.from === 'you' ? p.to : p.from]);
+    buildGrids();
     for (const { via, from, to } of flying) if (via) addDetour(via, from === 'you' ? to : from);
-  }
-
-  function addWall(wall) {
-    const group = new THREE.Group();
-    const [x, z] = state.data.nodes[wall.node].pos;
-    group.position.set(x, 0, z);
-    const { mesh, draw, spots } = addDoors(group, wall.node, wall);
-    // Open ports are what the scan was looking for, so the first ones get their number.
-    const signs = wall.doors.map((door, i) => ({ door, spot: spots[i] })).filter(({ door }) => door.open).slice(0, 3).map(({ door, spot }) => {
-      const sign = newCard();
-      setCard(sign, `port ${door.port} open`, wall.color);
-      place(sign, spot.x * 1.12, 1.1, spot.z * 1.12);
-      sign.visible = false;
-      group.add(sign);
-      return { sign, time: door.time };
-    });
-    world.add(group);
-    walls.push({ ...wall, group, mesh, draw, signs, drawn: [] });
-  }
-
-  // Doors change only when their state does, so a frame costs almost nothing.
-  function drawWalls(selectedNode) {
-    const flash = 0.25 * state.data.speed;
-    for (const wall of walls) {
-      wall.group.visible = state.time >= wall.at - 0.6 * state.data.speed && (!selectedNode || selectedNode === 'you' || selectedNode === wall.node || state.data.findings[state.selected]?.kind === 'portscan');
-      let changed = false;
-      wall.doors.forEach(({ time, open }, i) => {
-        const look = state.time < time ? 'waiting' : open ? 'open' : state.time < time + flash ? 'knocked' : 'closed';
-        if (wall.drawn[i] === look) return;
-        wall.drawn[i] = look;
-        wall.draw(i, DOOR[look], look === 'open');
-        changed = true;
-      });
-      if (changed) {
-        wall.mesh.instanceMatrix.needsUpdate = true;
-        wall.mesh.instanceColor.needsUpdate = true;
-      }
-      // The number stays as long as the scan is selected. Otherwise it makes room for what comes next.
-      const isSelected = state.data.findings[state.selected]?.kind === 'portscan';
-      const until = wall.doors.at(-1).time + 2.5 * state.data.speed;
-      for (const { sign, time } of wall.signs) {
-        sign.visible = state.time >= time && (isSelected || state.time < until);
-        if (sign.visible) sizeCard(sign, 0.44);
-      }
-    }
   }
 
   // Traffic that goes through a device where it does not belong.
@@ -484,65 +388,68 @@ export function startScene() {
     }
   }
 
-  /* cards: texts are drawn once and kept for a while */
-  const textures = new Map(); // text → { texture, shape }
-  function setCard(sprite, text, color) {
-    const key = color + text;
-    if (sprite.userData.key === key) return;
-    let entry = textures.get(key);
-    if (!entry) {
-      entry = cardTexture(text, color);
-      // Signs of open ports keep their own texture, so only textures of flying cards are thrown away.
-      if (flyers.includes(sprite)) {
-        textures.set(key, entry);
-        if (textures.size > MAX_TEXTURES) {
-          const [oldest, { texture }] = textures.entries().next().value;
-          textures.delete(oldest);
-          texture.dispose();
-        }
-      } else {
-        register(sprite.material, null);
-        sprite.material.userData.node = 'you'; // never fades
+  /* what attacks look like: small glass cards over the map */
+  const chip = el('p', { className: 'chip' });
+  $('overlay').append(chip);
+  const chipPoint = new THREE.Vector3();
+
+  const isShown = (node, selectedNode) => !selectedNode || selectedNode === 'you' || selectedNode === node;
+
+  // Only the newest text is shown, so there is never more than one to read.
+  function drawChip(selectedNode) {
+    const flight = CHIP_TIME * state.data.speed;
+    const card = cards.findLast(({ packet: { time, from, to } }) =>
+      time <= state.time && time > state.time - flight && isShown(from === 'you' ? to : from, selectedNode));
+    chip.classList.toggle('on', Boolean(card));
+    if (!card) return;
+    const { packet: p, text } = card;
+    if (chip.textContent !== text) chip.textContent = text;
+    const progress = (state.time - p.time) / flight;
+    const eased = progress * progress * (3 - 2 * progress);
+    curves[p.from === 'you' ? p.to : p.from].getPoint(p.from === 'you' ? eased : 1 - eased, chipPoint);
+    placeAbove(chip, chipPoint, -52); // high enough to leave the padlock visible
+  }
+
+  function placeAbove(element, point, offset) {
+    point.project(camera);
+    const margin = element.offsetWidth / 2 + 8;
+    const x = Math.max(margin, Math.min(width - margin, (point.x + 1) / 2 * width));
+    const y = (1 - point.y) / 2 * height + offset;
+    element.style.transform = `translate(${x}px,${y}px) translate(-50%,${offset < 0 ? -100 : 0}%)`;
+  }
+
+  // One dot for each port. They light up in the order in which they were tried.
+  function buildGrids() {
+    for (const { card } of grids) card.remove();
+    grids = portGrids(state.data).filter(grid => state.data.nodes[grid.node]).map(grid => {
+      const dots = grid.ports.map(() => el('i'));
+      const result = el('p');
+      const card = el('div', { className: 'ports' }, el('div', { className: 'dots' }, ...dots), result);
+      $('overlay').append(card);
+      return { ...grid, card, dots, result, tried: -1 };
+    });
+  }
+
+  function drawGrids(selectedNode) {
+    const isSelected = state.data.findings[state.selected]?.kind === 'portscan';
+    for (const grid of grids) {
+      const { at, node, ports, card, dots, result } = grid;
+      const until = ports.at(-1).time + 3.5 * state.data.speed;
+      const isOn = state.time >= at && (isSelected || state.time < until) && isShown(node, selectedNode);
+      card.classList.toggle('on', isOn);
+      if (!isOn) continue;
+      const tried = ports.filter(port => port.time <= state.time).length;
+      if (tried !== grid.tried) {
+        grid.tried = tried;
+        dots.forEach((dot, i) => { dot.className = i >= tried ? '' : ports[i].open ? 'open' : 'closed'; });
+        const open = ports.slice(0, tried).filter(port => port.open).map(port => port.port);
+        const list = open.slice(0, 3).join(', ') + (open.length > 3 ? ` and ${open.length - 3} more` : '');
+        result.textContent = tried < ports.length ? 'Trying ports' : open.length ? `Open: port ${list}` : 'All closed';
+        if (tried < ports.length && open.length) result.textContent = `Open: port ${list}`;
       }
+      const [x, z] = state.data.nodes[node].pos;
+      placeAbove(card, chipPoint.set(x, 0, z), 46);
     }
-    sprite.userData.key = key;
-    sprite.userData.shape = entry.shape;
-    sprite.material.map = entry.texture;
-    sprite.material.needsUpdate = true;
-  }
-
-  const cardPoint = new THREE.Vector3();
-  function sizeCard(sprite, wanted) {
-    const distance = sprite.getWorldPosition(cardPoint).distanceTo(camera.position);
-    const pixel = 2 * Math.tan(camera.fov / 2 * Math.PI / 180) * distance / height;
-    const size = Math.max(wanted, CARD_PIXELS * pixel);
-    sprite.scale.set(size * sprite.userData.shape, size, 1);
-  }
-
-  const flyers = Array.from({ length: 6 }, () => {
-    const sprite = newCard();
-    sprite.visible = false;
-    scene.add(sprite);
-    return sprite;
-  });
-
-  function drawCards(selectedNode) {
-    const flight = FLIGHT_TIME * 1.7 * state.data.speed; // slower than a packet, so it can be read
-    let used = 0;
-    for (const { packet: p, text, color } of cards) {
-      const progress = (state.time - p.time) / flight;
-      const other = p.from === 'you' ? p.to : p.from;
-      if (progress < 0 || progress > 1 || !curves[other] || used === flyers.length) continue;
-      if (selectedNode && selectedNode !== 'you' && other !== selectedNode) continue;
-      const sprite = flyers[used++];
-      setCard(sprite, text, color);
-      curves[other].getPoint(p.from === 'you' ? progress : 1 - progress, sprite.position);
-      sprite.position.y += 0.55;
-      sizeCard(sprite, text.startsWith('password') ? 0.6 : 0.46);
-      sprite.material.opacity = Math.min(1, progress * 8, (1 - progress) * 8);
-      sprite.visible = true;
-    }
-    for (; used < flyers.length; used++) flyers[used].visible = false;
   }
 
   /* packets: a fixed set of balls that is reused all the time */
@@ -696,7 +603,7 @@ export function startScene() {
   function drawLabels() {
     for (const label of labels) {
       const node = state.data.nodes[label.dataset.node];
-      labelPoint.set(node.pos[0], node.kind === 'laptop' ? 2.3 : 1.95, node.pos[1]).project(camera);
+      labelPoint.set(node.pos[0], node.kind === 'laptop' ? 2.62 : 1.95, node.pos[1]).project(camera);
       const margin = label.offsetWidth / 2 + 4;
       const x = Math.max(margin, Math.min(width - margin, (labelPoint.x + 1) / 2 * width));
       const y = (1 - labelPoint.y) / 2 * height;
@@ -729,8 +636,8 @@ export function startScene() {
     }
     const selectedNode = state.selected && nodeOf(state.selected);
     drawPackets(selectedNode);
-    drawCards(selectedNode);
-    drawWalls(selectedNode);
+    drawChip(selectedNode);
+    drawGrids(selectedNode);
     for (const lock of locks) lock.quaternion.copy(camera.quaternion);
     if (!reducedMotion) for (const crystal of crystals) crystal.rotation.y += dt * 0.5;
 

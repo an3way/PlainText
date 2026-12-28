@@ -263,7 +263,7 @@ export function showSheet(on, { numbers = null, view = 'packets' } = {}) {
   only = numbers && new Set(numbers);
   tab = view;
   $('sheet').hidden = !on;
-  $('all').querySelector('.long').textContent = on ? 'Back to the map' : 'Show every packet';
+  $('all').querySelector('.long').textContent = on ? 'Back to the map' : 'All packets';
   $('all').querySelector('.short').textContent = on ? 'Map' : 'Packets';
   $('all').setAttribute('aria-expanded', on);
   if (on) draw();

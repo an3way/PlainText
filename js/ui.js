@@ -16,19 +16,16 @@ export const onDataChange = fn => { dataChanged = fn; };
 const backButton = () =>
   el('button', { className: 'back', text: state.view === 'story' ? '← Story' : '← All findings', data: { go: '' } });
 
-// A list of buttons: a coloured dot, a name and a short value.
-const buttonList = entries => el('div', { className: 'list' }, ...entries.map(({ key, color, name, value }) => {
-  const button = el('button', { data: { go: key } }, el('i'), el('b', { text: name }), el('span', { text: value }));
-  button.style.setProperty('--c', color);
-  return button;
-}));
+// A list of buttons: a name and a short value.
+const buttonList = entries => el('div', { className: 'list' }, ...entries.map(({ key, name, value }) =>
+  el('button', { data: { go: key } }, el('b', { text: name }), el('span', { text: value }))));
 
 const findingList = findings => buttonList(Object.entries(findings).map(([key, f]) =>
-  ({ key, color: f.color, name: f.short, value: formatTime(f.at) })));
+  ({ key, name: f.short, value: formatTime(f.at) })));
 
-const sampleOverview = ({ packets, findings }) => [
+const sampleOverview = ({ findings }) => [
   el('h2', { text: 'Four things to look at' }),
-  el('p', { className: 'lead', text: `${packets.length} packets in one minute. Most were encrypted or routine.` }),
+  el('p', { className: 'lead', text: 'Plaintext reads a recording of network traffic and shows what is risky in it. Your file stays in your browser. This example is invented.' }),
   findingList(findings),
 ];
 
@@ -37,18 +34,20 @@ function fileOverview({ nodes, findings, file }) {
   const devices = Object.entries(nodes).filter(([key]) => key !== 'you');
   return [
     el('h2', { text: count === 0 ? 'Nothing suspicious found' : count === 1 ? 'One thing to look at' : `${count} things to look at` }),
-    ...file.facts.map(text => el('p', { className: 'lead', text })),
+    el('p', { className: 'lead', text: file.facts[0] }),
     count ? findingList(findings) : el('p', {
       className: 'about',
       text: 'We looked for readable passwords, pages without HTTPS, port scans, false ARP messages, unusual DNS lookups, regular contacts, large uploads and old encryption. Other problems are possible, so this does not prove that everything is safe.',
     }),
-    el('h3', { text: 'On the map' }),
-    buttonList(devices.map(([key, node]) => ({ key, color: node.bad ? '#ff4a5c' : '#5c9bff', name: node.name, value: formatBytes(node.bytes) }))),
-    el('h3', { text: 'Look closer' }),
-    el('div', { className: 'tools' }, ...[
+    // Everything else waits here, so the first look is only about the findings.
+    el('details', { className: 'more' }, el('summary', { text: 'Details and tools' }),
+      ...file.facts.slice(1).map(text => el('p', { className: 'lead', text })),
+      el('div', { className: 'tools' }, ...[
       ['data', 'Transferred data and files'], ['network', 'What your network tells about you'], ['talks', 'Conversations'],
       ['keys', 'Add keys to open your own HTTPS'], ['compare', 'Compare with an earlier recording'], ['report', 'Save a report'],
-    ].map(([tool, text]) => el('button', { text, data: { tool } }))),
+      ].map(([tool, text]) => el('button', { text, data: { tool } }))),
+      el('h3', { text: 'Devices' }),
+      buttonList(devices.map(([key, node]) => ({ key, name: node.name, value: formatBytes(node.bytes) })))),
   ];
 }
 
@@ -215,6 +214,11 @@ function drawMarks() {
 export function drawTime() {
   $('head').style.left = state.time / state.data.length * 100 + '%';
   $('clock').textContent = formatTime(state.time);
+  // Only the finding that is happening now has its name above the timeline.
+  for (const mark of $('marks').children) {
+    const passed = state.time - state.data.findings[mark.dataset.key].at;
+    mark.classList.toggle('now', mark.dataset.key === state.selected || (!state.selected && passed >= -0.3 * state.data.speed && passed < 3 * state.data.speed));
+  }
   // Leave the slider alone while someone is moving it.
   if (document.activeElement !== $('seek') || state.playing) $('seek').value = state.time;
 }
@@ -245,8 +249,6 @@ function drawLabels() {
   $('labels').replaceChildren(...Object.entries(state.data.nodes).map(([key, n]) =>
     el('button', { title: n.name, className: n.bad ? 'bad' : '', data: { node: key } },
       el('b', { text: n.name }), ...labelDetails(n).map(text => el('small', { text })))));
-  // With a few devices there is room for the details, otherwise only the selected one shows them.
-  $('labels').classList.toggle('few', Object.keys(state.data.nodes).length <= 4);
 }
 
 export function showMapError() {
@@ -281,6 +283,7 @@ export function showCapture(map, duration, file, engine) {
   state.view = 'findings';
   state.event = null;
   $('subtitle').textContent = file.name;
+  $('app').classList.add('own'); // now the next step is an own file, not the demo
   $('find').value = '';
   showSheet(false);
   drawAll();

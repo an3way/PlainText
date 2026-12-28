@@ -1,6 +1,7 @@
 // The 3D map: devices, connections and flying packets.
 import * as THREE from '../vendor/three/three.module.js';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
+import { distanceToFit, middleOf } from './camera.js';
 import { state, reducedMotion, onSelectionChange, onDataChange, select, selectNode, nodeOf, drawTime } from './ui.js';
 
 const RED = 0xff4a5c;
@@ -8,6 +9,8 @@ const BLUE = 0x5c9bff;
 const FLIGHT_TIME = 1.1; // seconds a packet needs to cross its line
 const MIN_GAP = 0.1;     // seconds between two packets on the same line and in the same direction
 const MAX_PACKETS = 300; // packets visible at the same time
+
+const FEW_PLACES = 4;    // up to this many, the camera comes closer
 
 const linear = color => new THREE.Color(color).convertSRGBToLinear();
 
@@ -174,9 +177,11 @@ function addBoxes(group, count, metal, light) {
   }
 }
 
+const baseRadius = key => key === 'you' ? 2.1 : 1.25;
+
 // A round glass base with a glowing edge.
 function addBase(group, key, node, light) {
-  const radius = key === 'you' ? 2.1 : 1.25;
+  const radius = baseRadius(key);
   const glass = solid(key, {
     color: node.bad ? 0xff7d8b : 0x8db8ff, metalness: 0, roughness: 0.04, clearcoat: 1,
     opacity: 0.16, envMapIntensity: 1.3, depthWrite: false,
@@ -391,13 +396,38 @@ export function startScene() {
     ? 18 * Math.max(1, 1.35 / (width / height))
     : 19 * Math.max(1, 1.45 / ((width - 350) / (height - 120))));
 
-  function focusSelection() {
+  const hasFew = () => Object.keys(state.data.nodes).length <= FEW_PLACES;
+
+  // With a few devices everything, or the selected pair, is centred and fills the free space.
+  function viewOfFew(node, id) {
+    const shown = Object.entries(state.data.nodes).filter(([key]) => !node || id === 'you' || key === 'you' || key === id);
+    const places = shown.map(([key, { pos: [x, z] }]) => ({ x, z, radius: baseRadius(key) }));
+    const middle = middleOf(places);
+    const targetY = 0.9;
+    // The free space in pixels: without the panel, the header, the timeline and the names above the devices.
+    const [freeWidth, freeHeight] = narrow ? [width - 28, height - 110] : [width - 430, height - 260];
+    const tan = Math.tan(camera.fov / 2 * Math.PI / 180) / height;
+    const distance = distanceToFit(places, middle, {
+      height: 2.3, targetY, polar: controls.getPolarAngle(),
+      tanX: Math.max(freeWidth, 100) * tan, tanY: Math.max(freeHeight, 100) * tan,
+    });
+    return { target: new THREE.Vector3(middle[0], targetY, middle[1]), distance };
+  }
+
+  // Where the camera should look and from how far away.
+  function wantedView() {
     const id = state.selected && nodeOf(state.selected);
     const node = id && state.data.nodes[id];
-    const target = node
-      ? new THREE.Vector3(node.pos[0] * 0.52, 0.6, node.pos[1] * 0.52)
-      : new THREE.Vector3(0, 0.3, 0);
-    const distance = baseDistance() * (node && id !== 'you' ? 0.66 : 1);
+    if (hasFew()) return viewOfFew(node, id);
+    return {
+      target: node ? new THREE.Vector3(node.pos[0] * 0.52, 0.6, node.pos[1] * 0.52) : new THREE.Vector3(0, 0.3, 0),
+      distance: baseDistance() * (node && id !== 'you' ? 0.66 : 1),
+    };
+  }
+
+  function focusSelection() {
+    const id = state.selected && nodeOf(state.selected);
+    const { target, distance } = wantedView();
     const offset = camera.position.clone().sub(controls.target).setLength(distance);
     goal = { target, position: target.clone().add(offset) };
     controls.autoRotate = !reducedMotion && !state.selected;
@@ -421,11 +451,14 @@ export function startScene() {
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     // Shift the picture so the panel does not cover the map.
-    if (narrow) camera.setViewOffset(width, height, 0, -14, width, height);
+    if (narrow) camera.setViewOffset(width, height, 0, hasFew() ? -36 : -14, width, height);
     else camera.setViewOffset(width, height, -175, 38, width, height);
     camera.updateProjectionMatrix();
-    const offset = camera.position.clone().sub(controls.target).setLength(baseDistance() * (state.selected ? 0.66 : 1));
-    camera.position.copy(controls.target).add(offset);
+    const { target, distance } = wantedView();
+    const offset = camera.position.clone().sub(controls.target).setLength(distance);
+    controls.target.copy(target);
+    camera.position.copy(target).add(offset);
+    goal = null;
   }
 
   /* mouse and touch */
@@ -496,6 +529,11 @@ export function startScene() {
   buildWorld();
   onDataChange(() => {
     buildWorld();
+    const { x, y, z } = camera.position;
+    const target = controls.target.clone();
+    resize(); // the free space depends on the number of devices
+    camera.position.set(x, y, z); // but fly there instead of jumping
+    controls.target.copy(target);
     focusSelection();
   });
   new ResizeObserver(resize).observe(stage);

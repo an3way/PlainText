@@ -21,6 +21,18 @@ For practice, and because I enjoy digging through network traffic: taking it apa
 
 Every finding shows its proof and says how sure it is. Passwords stay hidden until you press "Show".
 
+## The story
+
+The panel can also tell the recording as a story: up to 12 short events in order of time, such as "This computer signed in to mugglow.test without encryption". A click moves the map and the timeline to that moment, and every event links to its packets.
+
+Each event says how sure it is:
+
+- **Sure:** the packets show it directly.
+- **Likely:** at least two different signs point to it. For example, connections every 60 seconds that also have the same size.
+- **Guess:** only one sign points to it.
+
+The story speaks about the computer, not about a person, because packets do not show who acted. What was inside encrypted traffic is never stated as a fact.
+
 ## Your file stays in your browser
 
 Recordings can hold passwords and private addresses, so nothing is uploaded:
@@ -36,7 +48,7 @@ Packets can come from an attacker, so the parser checks every length before usin
 1. `js/worker.js` runs in the background, so a big file does not freeze the page.
 2. `js/parse/` reads the file, decodes the packets and groups them into connections.
 3. `js/detect/` looks for problems, with one file for each kind.
-4. `js/map.js` chooses what the map shows. `js/scene.js` draws it, and `js/ui.js` draws the panels, the timeline and the packet list.
+4. `js/map.js` chooses what the map shows, and `js/story.js` turns the traffic into events. `js/scene.js` draws the map, and `js/ui.js` draws the panels, the timeline and the packet list.
 
 It is plain JavaScript without a framework or a build step.
 

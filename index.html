@@ -21,9 +21,9 @@
 
   <header>
     <h1>Plaintext <small id="subtitle">Invented sample traffic</small></h1>
-    <button class="glass pill" id="all" aria-expanded="false">Show every packet</button>
+    <button class="glass pill" id="all" aria-expanded="false"><span class="long">Show every packet</span><span class="short">Packets</span></button>
     <button class="glass pill" id="demo">Demo</button>
-    <button class="glass pill" id="open">Open a capture</button>
+    <button class="glass pill" id="open"><span class="long">Open a capture</span><span class="short">Open</span></button>
   </header>
 
   <section id="panel" class="glass" aria-live="polite"></section>
@@ -32,6 +32,7 @@
     <div>
       <input id="find" type="search" placeholder="Filter by site, protocol or text" aria-label="Filter packets">
       <span id="count"></span>
+      <button id="every" hidden>Show all packets</button>
     </div>
     <div id="rows">
       <table>

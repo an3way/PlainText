@@ -1,5 +1,6 @@
 // Turns decoded packets into what the page shows: devices, flying packets and short texts.
 import { isGroupAddress, isPrivate } from './parse/connections.js';
+import { buildStory } from './story.js';
 
 const MAX_SITES = 10; // more would be hard to read, the rest goes into one group
 
@@ -212,6 +213,7 @@ export function buildMap({ packets, own, loopback }, problems = []) {
     };
   }
 
+  rows.sort((a, b) => a.time - b.time);
   const label = (address, place) =>
     ownSet.has(address) ? nodes.you.name : isGroupAddress(address) ? 'Everyone nearby' : place ? place.name : address;
   const result = rows.map(({ finding, time, type, info, place, outgoing, src, dst }) => {
@@ -221,11 +223,10 @@ export function buildMap({ packets, own, loopback }, problems = []) {
     if (loopback && place) [fromName, toName] = outgoing ? [nodes.you.name, place.name] : [place.name, nodes.you.name];
     return { time, type, info, finding, fromName, toName, from: outgoing ? 'you' : key, to: outgoing ? key : 'you' };
   });
-  result.sort((a, b) => a.time - b.time);
 
   const rowOf = new Map(rows.map(row => [row.packet, row]));
   const findings = {};
-  problems.forEach(({ packets: involved, kind, ...texts }, i) => {
+  problems.forEach(({ packets: involved, kind, signs, ...texts }, i) => {
     const involvedRows = involved.map(p => rowOf.get(p));
     const node = involvedRows.find(row => row.place);
     findings['f' + i] = {
@@ -234,7 +235,10 @@ export function buildMap({ packets, own, loopback }, problems = []) {
       node: node ? keys.get(node.place) : 'you',
     };
   });
-  return { nodes, packets: result, findings };
+  // The story needs the decoded packets. They can hold passwords, so they are not returned to the page.
+  const sources = rows.map(row => row.packet);
+  const story = buildStory({ nodes, packets: result }, sources, problems, { loopback });
+  return { nodes, packets: result, findings, story };
 }
 
 function shorten(list, max) {

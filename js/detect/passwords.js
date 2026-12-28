@@ -192,6 +192,7 @@ export function findPasswords({ packets, connections }) {
       sure: logins.some(l => l.sure)
         ? 'Sure. The login method itself marks this text as a password.'
         : 'Quite sure. We recognise the field by its name, so it could hold something else.',
+      signs: { user: logins.some(l => l.user), certain: logins.some(l => l.sure) }, // for the story
       packets: logins.flatMap(l => l.packets),
     };
   });

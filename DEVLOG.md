@@ -1,6 +1,6 @@
 # Stage records
 
-How Plaintext was built, including what went wrong. The site is made in six stages, and each one is checked before the next begins.
+How Plaintext was built, including what went wrong. The site is made in stages, and each one is checked before the next begins.
 
 **Who did what:** I lead the project: I choose what to build, set the rules, run the lab machines, make the recordings and approve everything before it is published. The code is written by Claude Code, an AI assistant, under my direction. I question the parts I do not know and sum up the main ideas of each stage in my own words before moving on.
 
@@ -107,3 +107,26 @@ On the map of the demo, `mugglow.test` and `10.0.0.2` stood apart, although they
 
 - The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.
 - Fixing that left more than four quiet minutes in the recording, so the demo was recorded again.
+
+## Small changes before stage 7
+
+- With up to four devices on the map, the camera comes closer and centres them in the free space. The distance is calculated in `js/camera.js` and tested from every side.
+- "Open a capture" is back on phones. The three buttons use shorter words there, so they fit in one line.
+
+## Stage 7: Tell the recording as a story
+
+`js/story.js` turns the traffic into at most 12 events: first contacts, large transfers, connections on a timer, and the findings at their place in time.
+
+**The rule for "Likely":** I chose between three rules. Mine is that at least two different signs must point to the same thing. One sign is only a guess. The other two were one very strong sign, or a hint such as a name or port in the packets.
+
+What the tests and real recordings changed:
+
+- **Raw packets almost reached the page.** The first version returned them from the map code, passwords included. An older test for hidden passwords failed and showed it. Now they never leave that code.
+- **"Connected" was not always true.** A refused connection was also called connected. Now the other side must have agreed (SYN-ACK).
+- **The evidence was too wide.** The first contact in the demo listed 100 ports, because the later scan was counted too. Now it shows only the first connection.
+- **Traffic inside one computer** got the words "it could be a video". Three private recordings showed that this makes no sense there.
+- **A sign-in needs two signs:** a user name next to the password, and an answer without an error. Otherwise the story only says that a password was sent.
+
+**Known limits:** a site can answer "wrong password" without an error code, so "signed in" is never more than likely. The invented sample on the start page has no story, because there are no real packets behind it. The limits for size and time are first values and need more recordings.
+
+All 70 tests pass, and the view was tried in a real browser, on a wide screen and at phone size.

@@ -1,4 +1,5 @@
 // Panels, timeline and packet list.
+import { formatBytes, plural } from './format.js';
 import { sample } from './sample.js';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +13,8 @@ export const state = {
   playing: !reducedMotion,
   selected: null, // key of a finding or a node, null for the overview
   packet: null, // the packet chosen in the list
+  view: 'findings', // what the panel shows: 'findings' or 'story'
+  event: null, // number of the chosen event in the story
 };
 
 let passwordShown = false;
@@ -39,14 +42,9 @@ function formatTime(seconds) {
   return (hours ? `${hours}:${two(minutes)}` : minutes) + ':' + two(whole % 60);
 }
 
-function formatBytes(bytes) {
-  if (bytes < 1000) return `${bytes} B`;
-  return bytes < 1e6 ? `${(bytes / 1000).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
-}
-
 /* ---------- findings panel ---------- */
 const backButton = () =>
-  el('button', { className: 'back', text: '← All findings', data: { go: '' } });
+  el('button', { className: 'back', text: state.view === 'story' ? '← Story' : '← All findings', data: { go: '' } });
 
 // A list of buttons: a coloured dot, a name and a short value.
 const buttonList = entries => el('div', { className: 'list' }, ...entries.map(({ key, color, name, value }) => {
@@ -81,6 +79,23 @@ function fileOverview({ nodes, findings, file }) {
 
 const overview = () => state.data.file ? fileOverview(state.data) : sampleOverview(state.data);
 
+/* ---------- story ---------- */
+// The invented sample has no story, because there are no real packets behind it.
+const viewSwitch = () => el('div', { className: 'views' }, ...['Findings', 'Story'].map(name =>
+  el('button', { text: name, data: { view: name.toLowerCase() }, ariaPressed: String(state.view === name.toLowerCase()) })));
+
+function storyView({ story }) {
+  if (story.length === 0) return [el('h2', { text: 'No story to tell' }), el('p', { className: 'about', text: 'This recording has no traffic that we can assign to a device.' })];
+  return [
+    el('h2', { text: 'What the computer did' }),
+    el('ol', { className: 'story' }, ...story.map((event, i) => el('li', { className: i === state.event ? 'on' : '' },
+      el('button', { className: 'event', data: { event: i } }, el('time', { text: formatTime(event.at) }), el('b', { text: event.text })),
+      el('p', {}, el('span', { className: 'sure', text: event.sure }), `. ${event.basis.replace(/ (?=[KM]?B$)/, '\u00a0')}. `,
+        el('button', { className: 'show', text: 'Show packets', ariaLabel: `Show packets: ${event.text}`, data: { packetsOf: i } }))))),
+    el('p', { className: 'legend', text: 'Sure: the packets show it. Likely: at least two signs point to it. Guess: only one sign does.' }),
+  ];
+}
+
 function findingDetails(f) {
   const parts = [backButton(), el('h2', { text: f.title })];
   // Always the same number of dots, so not even the length of a password is given away.
@@ -112,8 +127,10 @@ function nodeDetails(key) {
 function drawPanel() {
   const key = state.selected;
   const finding = state.data.findings[key];
-  const content = !key ? overview() : finding ? findingDetails(finding) : nodeDetails(key);
-  $('panel').replaceChildren(...content);
+  const isOverview = !key || state.event !== null; // the story stays open while an event is shown on the map
+  const content = !isOverview ? finding ? findingDetails(finding) : nodeDetails(key)
+    : state.view === 'story' ? storyView(state.data) : overview();
+  $('panel').replaceChildren(...isOverview && state.data.story ? [viewSwitch()] : [], ...content);
   $('panel').scrollTop = 0;
 }
 
@@ -122,11 +139,33 @@ export function select(key, seek = true) {
   state.selected = key || null;
   passwordShown = false;
   state.packet = null;
+  state.event = null;
   const finding = state.data.findings[state.selected];
   if (finding && seek) state.time = Math.max(0, finding.at - 0.4 * state.data.speed);
   drawPanel();
   selectionChanged();
   drawTime();
+}
+
+// Moves the map and the timeline to an event of the story.
+function showEvent(index) {
+  const { story, speed } = state.data;
+  const { node, at } = story[index];
+  const { scrollTop } = $('panel');
+  select(node, false);
+  state.event = index;
+  // While paused, stop with the first packet halfway along its line. Otherwise start just before it.
+  state.time = Math.max(0, at + (state.playing ? -0.4 : 0.45) * speed);
+  drawPanel();
+  $('panel').scrollTop = scrollTop;
+  $('panel').querySelector(`[data-event="${index}"]`).focus({ preventScroll: true });
+  drawTime();
+}
+
+function showView(view) {
+  state.view = view;
+  select('');
+  $('panel').querySelector(`[data-view="${view}"]`).focus();
 }
 
 // The node on the map that belongs to a finding or node key.
@@ -195,19 +234,22 @@ function setPlaying(on) {
 const ROWS_AT_ONCE = 300;
 let matches = [];
 let drawn = 0;
+let only = null; // numbers of the packets of one event, null for all packets
 
 function drawRows() {
   const { nodes, packets } = state.data;
   const query = $('find').value.toLowerCase();
   matches = [];
   packets.forEach((p, index) => {
+    if (only && !only.has(index)) return;
     // In a group such as "5 others" the packet still knows its real name.
     const from = p.fromName ?? nodes[p.from].name;
     const to = p.toName ?? nodes[p.to].name;
     if ((from + to + p.type + p.info).toLowerCase().includes(query)) matches.push({ p, index, from, to });
   });
   drawn = 0;
-  $('count').textContent = matches.length.toLocaleString('en') + ' packets';
+  $('count').textContent = plural(matches.length, 'packet');
+  $('every').hidden = !only;
   $('body').replaceChildren();
   $('rows').scrollTop = 0;
   drawMoreRows();
@@ -224,9 +266,11 @@ function drawMoreRows() {
       el('td', { text: p.info }))));
 }
 
-function showSheet(on) {
+function showSheet(on, packetNumbers = null) {
+  only = packetNumbers && new Set(packetNumbers);
   $('sheet').hidden = !on;
-  $('all').textContent = on ? 'Back to the map' : 'Show every packet';
+  $('all').querySelector('.long').textContent = on ? 'Back to the map' : 'Show every packet';
+  $('all').querySelector('.short').textContent = on ? 'Map' : 'Packets';
   $('all').setAttribute('aria-expanded', on);
   if (on) drawRows();
 }
@@ -267,14 +311,16 @@ function drawAll() {
 
 // Shows a real file instead of the sample. Long recordings play faster and very short
 // ones slower, so everything takes 10 to 60 seconds.
-export function showCapture({ nodes, packets, findings }, duration, file) {
+export function showCapture({ nodes, packets, findings, story }, duration, file) {
   const speed = Math.max(duration, 0.001) / Math.min(60, Math.max(10, duration));
   const length = duration + 1.1 * speed; // time for the last packet to arrive
-  state.data = { nodes, packets, findings, length, speed, file };
+  state.data = { nodes, packets, findings, story, length, speed, file };
   state.time = 0;
   state.playing = !reducedMotion;
   state.selected = null;
   state.packet = null;
+  state.view = 'findings';
+  state.event = null;
   $('subtitle').textContent = file.name;
   $('find').value = '';
   showSheet(false);
@@ -291,6 +337,13 @@ export function startUi() {
       passwordShown = !passwordShown;
       drawPanel();
       $('reveal').focus();
+    } else if (button.dataset.view) showView(button.dataset.view);
+    else if (button.dataset.event) showEvent(Number(button.dataset.event));
+    else if (button.dataset.packetsOf) {
+      const index = Number(button.dataset.packetsOf);
+      showEvent(index);
+      $('find').value = '';
+      showSheet(true, state.data.story[index].packets);
     } else select(button.dataset.go);
   };
   $('labels').onclick = e => { if (e.target.dataset.node) selectNode(e.target.dataset.node); };
@@ -302,6 +355,7 @@ export function startUi() {
     const { scrollTop, clientHeight, scrollHeight } = $('rows');
     if (drawn < matches.length && scrollTop + clientHeight > scrollHeight - 600) drawMoreRows();
   };
+  $('every').onclick = () => showSheet(true);
   $('all').onclick = () => showSheet($('sheet').hidden);
   $('body').onclick = e => {
     const row = e.target.closest('tr');

@@ -1,4 +1,5 @@
 // Opening a file with the button or by dropping it on the page.
+import { plural } from './format.js';
 import { showCapture } from './ui.js';
 
 const $ = id => document.getElementById(id);
@@ -9,8 +10,6 @@ function showNote(text) {
   $('note-text').textContent = text; // the file name is not ours, so never use HTML here
   $('note').hidden = !text;
 }
-
-const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
 // Facts for the panel next to the map.
 function facts({ count, connections, startMs, duration }) {

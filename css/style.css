@@ -11,6 +11,7 @@ h1,h2,h3,p{margin:0}
 .pill{min-height:44px;padding:0 18px;border-radius:22px;font-weight:500;white-space:nowrap}
 .pill:hover{background-color:rgba(255,255,255,.12)}
 [hidden]{display:none!important}
+.short{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---------- map and header ---------- */
@@ -45,6 +46,21 @@ h1 small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var
 .list span{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
 .proof{font:14px/1.6 "Geist Mono",monospace;background:rgba(0,0,0,.42);border-radius:14px;padding:12px 14px;margin-top:16px;overflow-wrap:anywhere;white-space:pre-wrap}
 .proof b{color:var(--red);font-weight:500}
+.views{display:flex;gap:4px;margin-bottom:16px;padding:4px;border-radius:22px;background:rgba(0,0,0,.35)}
+.views button{flex:1;min-height:36px;border-radius:18px;color:var(--soft);text-align:center}
+.views button[aria-pressed=true]{background:rgba(255,255,255,.14);color:#fff}
+.story{list-style:none;margin:10px -12px 0;padding:0}
+#panel .legend{margin-top:12px;font-size:14px;color:var(--soft)}
+.story li{border-radius:14px;padding:0 12px 8px}
+.story li.on{background:rgba(255,255,255,.1)}
+.story .event{display:grid;grid-template-columns:44px 1fr;gap:4px 8px;width:100%;padding:8px 0 2px;text-align:start}
+.story .event:hover b{text-decoration:underline;text-underline-offset:4px}
+.story time{color:var(--soft);font-size:14px;line-height:1.6;font-variant-numeric:tabular-nums}
+.story b{font-weight:400;overflow-wrap:anywhere}
+.story p{margin-left:52px;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+.story .sure{color:#fff}
+.story .show{padding:4px 0;font-size:14px;white-space:nowrap;text-decoration:underline;text-underline-offset:4px}
+#every{min-height:44px;font-size:14px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
 .back{min-height:44px;margin:-10px 0 4px;color:var(--soft)}
 .back:hover{color:#fff}
 .reveal{min-height:44px;margin-top:4px;text-decoration:underline;text-underline-offset:4px}
@@ -103,4 +119,11 @@ tbody tr:hover{background:rgba(255,255,255,.07)}
   #sheet{left:14px;right:14px;top:66px;bottom:104px}
   #labels button{font-size:13px;padding:3px 9px}
 }
-@media(max-width:440px){#open{display:none}}
+/* On a phone the buttons use shorter words, so all three fit. */
+@media(max-width:520px){
+  .long{display:none}
+  .short{display:inline}
+  h1{flex:1;min-width:0}
+  header .pill{flex:none}
+}
+@media(max-width:359px){header{gap:5px}.pill{padding:0 9px;font-size:13px}h1{font-size:17px}}

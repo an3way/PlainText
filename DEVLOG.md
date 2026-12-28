@@ -127,6 +127,8 @@ What the tests and real recordings changed:
 - **Traffic inside one computer** got the words "it could be a video". Three private recordings showed that this makes no sense there.
 - **A sign-in needs two signs:** a user name next to the password, and an answer without an error. Otherwise the story only says that a password was sent.
 
+**What I learned:** connections at regular times are only signs. They can come from malware, but also from something harmless, such as a check for updates. Regular connections like these are called beaconing.
+
 **Known limits:** a site can answer "wrong password" without an error code, so "signed in" is never more than likely. The invented sample on the start page has no story, because there are no real packets behind it. The limits for size and time are first values and need more recordings.
 
 All 70 tests pass, and the view was tried in a real browser, on a wide screen and at phone size.

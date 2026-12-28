@@ -2,7 +2,7 @@
 
 How Plaintext was built, including what went wrong. The site is made in six stages, and each one is checked before the next begins.
 
-**Who did what:** the code is written with Claude Code, an AI assistant. I choose what to build, set the rules, run the lab machines and make the recordings. After each stage I answer questions about how it works, so that I can explain every part.
+**Who did what:** I lead the project: I choose what to build, set the rules, run the lab machines, make the recordings and approve everything before it is published. The code is written by Claude Code, an AI assistant, under my direction. I question the parts I do not know and sum up the main ideas of each stage in my own words before moving on.
 
 ## Stage 1: Split the design sketch into files
 

@@ -28,7 +28,7 @@ function remarks({ warning, skipped, loopback }) {
   return lines.join('\n');
 }
 
-function openFile(file) {
+function openFile(file, about = []) {
   worker?.terminate(); // a newer file replaces one that is still being read
   showNote(`Reading ${file.name}…`);
   worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -40,13 +40,28 @@ function openFile(file) {
   worker.onmessage = ({ data: { error, summary, map } }) => {
     if (error) return finish(`${file.name}\n${error}`);
     finish(remarks(summary));
-    showCapture(map, summary.duration ?? 0, { name: file.name, facts: facts(summary) });
+    showCapture(map, summary.duration ?? 0, { name: file.name, facts: [...about, ...facts(summary)] });
   };
   worker.onerror = () => finish(`${file.name}\nThis file could not be read.`);
   worker.postMessage(file);
 }
 
+// The demo is a real recording from our own virtual machines, read like any other file.
+async function openDemo() {
+  showNote('Loading the demo…');
+  try {
+    const response = await fetch(new URL('../samples/demo.pcap', import.meta.url));
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+    const file = new File([await response.blob()], 'Demo recording');
+    openFile(file, ['Someone signs in to a coffee shop, then checks the shop’s computer (10.0.0.2) for open ports and looks up strange names. Recorded in two virtual machines with an invented password.']);
+  } catch (err) {
+    console.error(err);
+    showNote('The demo could not be loaded. Check your connection and try again.');
+  }
+}
+
 export function startOpening() {
+  $('demo').onclick = openDemo;
   $('open').onclick = () => $('file').click();
   $('file').onchange = () => {
     const [file] = $('file').files;

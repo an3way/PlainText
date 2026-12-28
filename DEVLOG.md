@@ -86,6 +86,15 @@ In the second recording, the sign-in came about 7 seconds after the scan. The si
 
 This recording also had a mistyped password and no visit to the front page, so it is not used as the demo. The steps are now in a script, `demo/record.sh`, so that anyone can repeat the same recording.
 
+### Test 3: the recording used as the demo
+
+The script made a recording of 21 seconds with 253 packets: one sign-in, one scan and 15 DNS lookups. All four findings are correct, and the scan time is 0.1 seconds.
+
+- The file is `samples/demo.pcap`. It was checked for real names before it was added.
+- The "Demo" button opens it with the same code that reads any other file.
+- A new test makes sure that the demo always shows the four findings. All 55 tests pass.
+- The button was tried in a real browser, on a wide screen and at phone size.
+
 ### Smaller problems
 
 - The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.

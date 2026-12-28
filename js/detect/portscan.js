@@ -29,7 +29,20 @@ function duringScan(attempts) {
     for (let j = Math.max(start, kept); j <= i; j++) scan.push(attempts[j]);
     kept = i + 1;
   }
-  return scan;
+  return withoutVisits(scan);
+}
+
+// A visit just before or after the scan falls into the same time window. If the scan
+// tried that port too, the visit is a repeat at the edge and can be left out.
+function withoutVisits(scan) {
+  const tries = new Map(); // port → attempts
+  for (const { port } of scan) tries.set(port, (tries.get(port) ?? 0) + 1);
+  const isRepeat = ({ port }) => tries.get(port) > 1 && tries.set(port, tries.get(port) - 1);
+  let start = 0;
+  let end = scan.length;
+  while (start < end && isRepeat(scan[start])) start++;
+  while (end > start && isRepeat(scan[end - 1])) end--;
+  return scan.slice(start, end);
 }
 
 export function findPortScans({ packets, own }) {
@@ -48,7 +61,8 @@ export function findPortScans({ packets, own }) {
     const ports = new Map(); // port → how it answered
     for (const { port, time, connection: c } of attempts) {
       const answer = c.synAck ? 'open' : c.refused ? 'closed' : 'no answer';
-      if (!ports.has(port) || answer === 'open') ports.set(port, { time, answer });
+      if (!ports.has(port)) ports.set(port, { time, answer });
+      else if (answer === 'open') ports.get(port).answer = answer;
     }
     const open = [...ports.values()].filter(p => p.answer === 'open').length;
     if (open / ports.size > MAX_OPEN_SHARE) continue;

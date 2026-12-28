@@ -143,6 +143,19 @@ test('a normal visit long before or after the scan is not counted as part of it'
   assert.equal(finding.packets.length, 20);
 });
 
+test('a normal visit seconds before or after the scan does not make it longer', () => {
+  const pair = { src: ME, dst: SITE };
+  const before = knock([25], { ...pair, answer: 'open' });
+  clock += 5;
+  const scan = knock(portList(20), { ...pair, gap: 0.01 });
+  clock += 5;
+  const after = knock([25], { ...pair, answer: 'open' });
+  const [finding] = findPortScans(traffic([...before, ...scan, ...after]));
+  assert.match(finding.what, /tried 20 different ports of 192\.0\.2\.80 in 0\.\d seconds/);
+  assert.match(finding.proof[0], /^\+0\.00s  port 20:/);
+  assert.equal(finding.packets.length, 20);
+});
+
 test('normal connections are not a port scan', () => {
   const quiet = {
     'only 14 ports': knock(portList(14)),

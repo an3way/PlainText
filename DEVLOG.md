@@ -76,7 +76,17 @@ How it was fixed:
 
 **Lesson:** generated test data only contains the situations somebody thought of. Real recordings contain the others.
 
+### Test 2: the fix was not complete
+
+In the second recording, the sign-in came about 7 seconds after the scan. The site said "in 7.7 seconds": the visit was inside the 10-second window that the detector looks at, so it was counted again.
+
+- A second new test, with visits 5 seconds before and after a scan, failed first.
+- The detector now leaves out repeated visits at the edges of a scan. Both recordings say "0.1 seconds", and all 54 tests pass.
+- **Known limit:** if the visit goes to a port that the scan did not try, it can still make the scan look longer.
+
+This recording also had a mistyped password and no visit to the front page, so it is not used as the demo. The steps are now in a script, `demo/record.sh`, so that anyone can repeat the same recording.
+
 ### Smaller problems
 
 - The first DNS command did nothing, because `openssl` was typed as `openss1`, with the digit 1. In the terminal font they look almost the same.
-- Fixing that left more than four quiet minutes in the recording, so the demo will be recorded again.
+- Fixing that left more than four quiet minutes in the recording, so the demo was recorded again.

@@ -8,12 +8,22 @@ function showNote(text) {
   $('note').hidden = false;
 }
 
-function describe(name, { format, count, startMs, duration, warning }) {
+const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
+
+function describe(name, summary) {
+  const { format, count, startMs, duration, warning, connections, own, loopback, lookups, skipped } = summary;
   const lines = [name];
   if (warning) lines.push('Warning: ' + warning);
-  lines.push(`${count.toLocaleString('en')} ${count === 1 ? 'packet' : 'packets'}, ${format} format`);
+  lines.push(`${plural(count, 'packet')}, ${plural(connections, 'connection')}, ${format} format`);
   if (startMs !== null) {
     lines.push(`Starts ${new Date(startMs).toLocaleString('en-GB')}, lasts ${duration.toFixed(1)} s`);
+  }
+  if (skipped) lines.push(`${plural(skipped, 'packet')} of an unsupported kind left out`);
+  if (loopback) lines.push('Recorded inside one computer (loopback), so sites are normally missing.');
+  else if (own.length) lines.push(`Probably recorded on ${own[0]}`);
+  if (lookups.length) {
+    const more = lookups.length - 5;
+    lines.push('Names looked up: ' + lookups.slice(0, 5).join(', ') + (more > 0 ? ` and ${more} more` : ''));
   }
   lines.push('', 'The map still shows sample traffic. Your file stays in this browser.');
   return lines.join('\n');
